@@ -1,0 +1,63 @@
+export const resolutionProfiles = [
+  { id: "original", width: null, height: null, label: "Original size" },
+  { id: "360p", width: 640, height: 360, label: "640 × 360" },
+  { id: "480p", width: 854, height: 480, label: "854 × 480" },
+  { id: "720p", width: 1280, height: 720, label: "1280 × 720 · HD" },
+  { id: "1080p", width: 1920, height: 1080, label: "1920 × 1080 · Full HD" },
+  { id: "1440p", width: 2560, height: 1440, label: "2560 × 1440 · QHD" },
+  { id: "2160p", width: 3840, height: 2160, label: "3840 × 2160 · 4K" },
+] as const;
+export type Resolution = typeof resolutionProfiles[number]["id"];
+export type HardwareAcceleration = "software" | "auto" | "nvidia" | "intel" | "amd" | "vaapi" | "apple";
+export type EncodingOptions = { resolution: Resolution; frameRate: number | null };
+export const defaultEncodingOptions: EncodingOptions = { resolution: "original", frameRate: null };
+export type AppSettings = {
+  naming: { mode: "suffix" | "prefix" | "original"; text: string };
+  defaultEncoding: EncodingOptions;
+  hardware: HardwareAcceleration;
+  threads: number | null;
+  audioBitrate: number | null;
+  extraOptions: string;
+  parallelJobs: number;
+};
+export const settingsKey = "zconv.settings";
+
+function record(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+function integer(value: unknown, min: number, max: number): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max ? value : null;
+}
+
+export function normalizeSettings(value: unknown): AppSettings {
+  const stored = record(value);
+  const naming = record(stored.naming);
+  const options = record(stored.defaultEncoding);
+  const legacyProfile = resolutionProfiles.find(profile => profile.height === integer(options.maxHeight, 16, 4320));
+  const resolution = resolutionProfiles.find(profile => profile.id === options.resolution)?.id ?? legacyProfile?.id ?? "original";
+  const hardware = stored.hardware ?? options.hardware;
+  return {
+    naming: {
+      mode: naming.mode === "prefix" || naming.mode === "original" ? naming.mode : "suffix",
+      text: typeof naming.text === "string" && naming.text.trim() && !/[\p{Cc}/\\:*?"<>|]/u.test(naming.text) ? naming.text : "_converted",
+    },
+    defaultEncoding: { resolution, frameRate: integer(options.frameRate, 1, 240) },
+    hardware: ["auto", "nvidia", "intel", "amd", "vaapi", "apple"].includes(String(hardware)) ? hardware as HardwareAcceleration : "software",
+    threads: integer(stored.threads ?? options.threads, 1, 64),
+    audioBitrate: integer(stored.audioBitrate ?? options.audioBitrate, 32, 512),
+    extraOptions: typeof stored.extraOptions === "string" ? stored.extraOptions : "",
+    parallelJobs: integer(stored.parallelJobs, 1, 8) ?? 2,
+  };
+}
+
+export function buildEncodingOptions(options: EncodingOptions) {
+  const profile = resolutionProfiles.find(profile => profile.id === options.resolution) ?? resolutionProfiles[0];
+  return { maxWidth: profile.width, maxHeight: profile.height, frameRate: options.frameRate };
+}
+export function buildGlobalOptions(settings: AppSettings) {
+  return { hardware: settings.hardware, threads: settings.threads, audioBitrate: settings.audioBitrate };
+}
+export function loadSettings(): AppSettings {
+  try { return normalizeSettings(JSON.parse(localStorage.getItem(settingsKey) ?? "null")); }
+  catch { return normalizeSettings(null); }
+}
