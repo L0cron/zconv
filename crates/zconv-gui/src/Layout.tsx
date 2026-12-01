@@ -3,6 +3,7 @@ import Index from "./pages/Index";
 import Tasks from "./pages/Tasks";
 import CloseConfirmation from "./components/CloseConfirmation";
 import { TooltipProvider } from "../components/ui/tooltip";
+import Settings from "./pages/Settings";
 import { ConversionProvider } from "./components/ConversionContext";
 import Sidebar from "./components/Sidebar";
 import ConversionFooter from "./components/ConversionFooter";
@@ -23,6 +24,7 @@ function AppLayout() {
           <div className="route-content"><Routes>
             <Route path="/" element={<Index />} />
             <Route path="/tasks" element={<Tasks />} />
+            <Route path="/settings" element={<Settings />} />
             <Route path="*" element={<section className="page"><h1>{t("Page not found")}</h1><p>{t("Choose a page from the sidebar.")}</p></section>} />
           </Routes></div>
           <div className="workspace-footer"><ConversionFooter /></div>
