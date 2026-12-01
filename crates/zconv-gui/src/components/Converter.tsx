@@ -8,6 +8,7 @@ import { NativeSelect, NativeSelectOption } from "../../components/ui/native-sel
 
 import EncodingSettings from "./EncodingSettings";
 import FilePreview from "./FilePreview";
+import SameFormatNotice from "./SameFormatNotice";
 import { resolutionProfiles } from "../lib/settings";
 import { formats, useQueue, type EncodingOptions } from "./ConversionContext";
 export function FormatOptions() {
@@ -106,6 +107,7 @@ export default function Converter() {
                     <NativeSelectOption value="" disabled>{t("Select")}</NativeSelectOption>
                     <FormatOptions />
                   </NativeSelect>
+                  <SameFormatNotice filename={file.name} format={file.format} />
                   </div>
                   {files.length > 1 && <Button variant="outline" size="icon" aria-label={t("Conversion settings for {name}", { name: file.name })} aria-expanded={editingFileId === file.id} aria-controls={`encoding-${file.id}`} onClick={() => setEditingFileId(current => current === file.id ? null : file.id)}>
                     <Settings size={16}/>

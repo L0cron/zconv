@@ -156,6 +156,10 @@
 .performance-setting .settings-hint { flex: 1 1 240px; max-width: 620px; margin: 0; line-height: 1.6; }
 .performance-setting + * { margin-top: 20px; }
 .file-format-select { display: flex; align-items: center; gap: 5px; }
+.same-format-notice { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 24px; width: 24px; height: 24px; border-radius: 5px; color: #fbbf24; cursor: help; }
+.same-format-notice:hover, .same-format-notice:focus-visible { background: rgb(251 191 36 / .1); }
+.same-format-notice:focus-visible { outline: 2px solid #fbbf24; outline-offset: 2px; }
+.same-format-tooltip { max-width: min(320px, calc(100vw - 32px)); line-height: 1.55; }
 
 .video-options { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) auto; gap: 12px 20px; align-items: start; min-width: 0; padding: 16px 0; }
 .resolution-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; font-size: 12px; line-height: 20px; }
