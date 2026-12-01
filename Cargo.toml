@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/zconv-core",
+    "crates/zconv-cli",
 ]
 
 resolver = "2"
