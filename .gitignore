@@ -1,0 +1,57 @@
+# Build outputs and dependencies
+target/
+node_modules/
+dist/
+dist-ssr/
+.vite/
+coverage/
+*.tsbuildinfo
+/crates/zconv-gui/src-tauri/gen/schemas/
+
+# Local settings, caches, and logs
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.local
+*.sw?
+*~
+logs/
+*.log
+*-debug.log*
+.env
+.env.*
+!.env.example
+!.env.sample
+/.codex/
+/.agents/
+/.aws/
+
+# Local input media and conversion results (including uppercase extensions).
+# Do not ignore *.ts or *.mts: they can be TypeScript source files.
+*.[mM][pP]4
+*.[mM][kK][vV]
+*.[wW][eE][bB][mM]
+*.[mM][oO][vV]
+*.[aA][vV][iI]
+*.[wW][mM][vV]
+*.[mM]4[vV]
+*.[fF][lL][vV]
+*.[mM][pP][gG]
+*.[mM][pP][eE][gG]
+*.[oO][gG][vV]
+*.3[gG][pP]
+*.3[gG]2
+*.[vV][oO][bB]
+*.[mM]2[tT][sS]
+*.[mM][xX][fF]
+*.[mM][pP]3
+*.[wW][aA][vV]
+*.[fF][lL][aA][cC]
+*.[oO][gG][gG]
+*.[aA][aA][cC]
+*.[mM]4[aA]
+*.[oO][pP][uU][sS]
+*.[wW][mM][aA]
+*.[aA][iI][fF]
+*.[aA][iI][fF][fF]

@@ -1,0 +1,199 @@
+use crate::hardware::{HardwareAcceleration, HardwareEncoder};
+use serde::Deserialize;
+use std::{io, process::Command};
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SpeedPreset {
+    #[default]
+    Fast,
+    Balanced,
+    Slow,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Quality {
+    Compact,
+    #[default]
+    Standard,
+    High,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct EncodingOptions {
+    pub preset: SpeedPreset,
+    pub quality: Quality,
+    pub max_height: Option<u16>,
+    pub max_width: Option<u16>,
+    pub frame_rate: Option<u16>,
+    pub threads: Option<u16>,
+    pub audio_bitrate: Option<u16>,
+    pub hardware: HardwareAcceleration,
+}
+
+impl EncodingOptions {
+    pub fn validate(&self) -> io::Result<()> {
+        let valid_height = self
+            .max_height
+            .is_none_or(|height| (16..=4320).contains(&height) && height % 2 == 0);
+        if !valid_height
+            || self
+                .max_width
+                .is_some_and(|width| !(16..=7680).contains(&width) || width % 2 != 0)
+            || self
+                .frame_rate
+                .is_some_and(|rate| !(1..=240).contains(&rate))
+            || self
+                .threads
+                .is_some_and(|threads| !(1..=64).contains(&threads))
+            || self
+                .audio_bitrate
+                .is_some_and(|bitrate| !(32..=512).contains(&bitrate))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Invalid FFmpeg encoding options",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn apply(
+        &self,
+        command: &mut Command,
+        format: &str,
+        hardware: Option<&HardwareEncoder>,
+    ) {
+        let audio_only = matches!(format, "mp3" | "wav" | "flac" | "ogg" | "aac");
+        if audio_only {
+            command.arg("-vn");
+        } else {
+            // An embedded cover is not a video track. Transcoding it to H.264
+            // while retaining attached_pic makes MP4/MOV reject the output.
+            command.args(["-map", "0:V:0?", "-map", "0:a:0?"]);
+            match format {
+                "webm" => {
+                    let (deadline, speed) = match self.preset {
+                        SpeedPreset::Fast => ("realtime", "6"),
+                        SpeedPreset::Balanced => ("good", "4"),
+                        SpeedPreset::Slow => ("good", "2"),
+                    };
+                    let crf = match self.quality {
+                        Quality::Compact => "39",
+                        Quality::Standard => "32",
+                        Quality::High => "24",
+                    };
+                    command.args([
+                        "-c:v",
+                        "libvpx-vp9",
+                        "-deadline",
+                        deadline,
+                        "-cpu-used",
+                        speed,
+                        "-row-mt",
+                        "1",
+                        "-crf",
+                        crf,
+                        "-b:v",
+                        "0",
+                        "-c:a",
+                        "libopus",
+                    ]);
+                }
+                "mp4" | "mkv" | "mov" => {
+                    if let Some(hardware) = hardware {
+                        hardware.output_args(command, self);
+                    } else {
+                        let preset = match self.preset {
+                            SpeedPreset::Fast => "veryfast",
+                            SpeedPreset::Balanced => "medium",
+                            SpeedPreset::Slow => "slow",
+                        };
+                        let crf = match self.quality {
+                            Quality::Compact => "28",
+                            Quality::Standard => "23",
+                            Quality::High => "18",
+                        };
+                        command.args(["-c:v", "libx264", "-preset", preset, "-crf", crf]);
+                    }
+                }
+                "avi" => {
+                    let quality = match self.quality {
+                        Quality::Compact => "7",
+                        Quality::Standard => "4",
+                        Quality::High => "2",
+                    };
+                    command.args(["-c:v", "mpeg4", "-q:v", quality]);
+                }
+                _ => {}
+            }
+            let mut filters = Vec::new();
+            if let (Some(width), Some(height)) = (self.max_width, self.max_height) {
+                // Fit the chosen landscape/portrait box without stretching or upscaling.
+                filters.push("pad=ceil(iw/2)*2:ceil(ih/2)*2".to_owned());
+                filters.push(format!(
+                    "scale=w='min(iw,if(gte(iw,ih),{width},{height}))':h='min(ih,if(gte(iw,ih),{height},{width}))':force_original_aspect_ratio=decrease:force_divisible_by=2"
+                ));
+            } else if let Some(height) = self.max_height {
+                filters.push(format!("scale=-2:'max(2,trunc(min(ih,{height})/2)*2)'"));
+            } else if let Some(width) = self.max_width {
+                filters.push(format!("scale='max(2,trunc(min(iw,{width})/2)*2)':-2"));
+            }
+            if matches!(format, "mp4" | "mkv" | "mov")
+                && !(self.max_width.is_some() && self.max_height.is_some())
+            {
+                // H.264 with subsampled chroma requires even dimensions.
+                // Pad by at most one pixel rather than cropping source content.
+                filters.push("pad=ceil(iw/2)*2:ceil(ih/2)*2".to_owned());
+            }
+            if let Some(hardware) = hardware {
+                filters.push(hardware.filter().to_owned());
+            }
+            if !filters.is_empty() {
+                command.arg("-vf").arg(filters.join(","));
+            }
+            if let Some(rate) = self.frame_rate {
+                command.arg("-r").arg(rate.to_string());
+            }
+        }
+        if let Some(threads) = self.threads {
+            command.arg("-threads").arg(threads.to_string());
+        }
+        if !matches!(format, "wav" | "flac") {
+            let bitrate = self
+                .audio_bitrate
+                .or_else(|| (format == "webm").then_some(128));
+            if let Some(bitrate) = bitrate {
+                command.arg("-b:a").arg(format!("{bitrate}k"));
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlobalEncodingOptions {
+    pub hardware: HardwareAcceleration,
+    pub threads: Option<u16>,
+    pub audio_bitrate: Option<u16>,
+}
+
+impl GlobalEncodingOptions {
+    pub fn validate(&self) -> io::Result<()> {
+        EncodingOptions {
+            hardware: self.hardware,
+            threads: self.threads,
+            audio_bitrate: self.audio_bitrate,
+            ..Default::default()
+        }
+        .validate()
+    }
+
+    pub fn apply_to(&self, options: &mut EncodingOptions) {
+        options.hardware = self.hardware;
+        options.threads = self.threads;
+        options.audio_bitrate = self.audio_bitrate;
+    }
+}
