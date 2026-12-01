@@ -2,6 +2,7 @@
 members = [
     "crates/zconv-core",
     "crates/zconv-cli",
+    "crates/zconv-gui/src-tauri"
 ]
 
 resolver = "2"
