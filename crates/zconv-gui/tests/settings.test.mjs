@@ -6,7 +6,7 @@ import ts from "typescript";
 // Use the project's compiler so the tests also work on Node builds without TS support.
 const source = readFileSync(new URL("../src/lib/settings.ts", import.meta.url), "utf8");
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 } });
-const { defaultEncodingOptions, normalizeSettings, loadSettings, buildEncodingOptions, buildGlobalOptions } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
+const { defaultEncodingOptions, normalizeSettings, loadSettings, buildEncodingOptions, buildGlobalOptions, isResolutionAvailable, resolveEncodingOptions } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 
 test("invalid stored values fall back to usable settings", () => {
   for (const value of [null, [], 42, "settings", {
@@ -67,4 +67,34 @@ test("per-file requests contain only resolution and FPS; global choices stay sep
   const settings = normalizeSettings({ hardware: "intel", threads: 4, defaultEncoding: video });
   assert.deepEqual(buildGlobalOptions(settings), { hardware: "intel", threads: 4, audioBitrate: null });
   assert.deepEqual(buildEncodingOptions(defaultEncodingOptions), { maxWidth: null, maxHeight: null, frameRate: null });
+});
+
+test("resolution choices exclude upscaling for landscape and portrait sources", () => {
+  for (const source of [{ width: 1280, height: 720 }, { width: 720, height: 1280 }]) {
+    assert.equal(isResolutionAvailable("360p", source), true);
+    assert.equal(isResolutionAvailable("720p", source), true);
+    assert.equal(isResolutionAvailable("1080p", source), false);
+    assert.equal(isResolutionAvailable("2160p", source), false);
+  }
+  assert.equal(isResolutionAvailable("2160p", { width: 3840, height: 1600 }), true);
+  assert.equal(isResolutionAvailable("2160p", { width: 7680, height: 4320 }), true);
+});
+
+test("unknown, audio-only and invalid dimensions offer only original size", () => {
+  for (const source of [undefined, null, { width: 0, height: 720 }, { width: NaN, height: 1080 }, { width: 1920, height: Infinity }]) {
+    assert.equal(isResolutionAvailable("original", source), true);
+    assert.equal(isResolutionAvailable("360p", source), false);
+  }
+});
+
+test("a batch profile preserves smaller files and retains their FPS choice", () => {
+  const choice = { resolution: "1080p", frameRate: 25 };
+  const sources = [{ width: 3840, height: 2160 }, { width: 640, height: 360 }];
+  assert.equal(sources.some(source => isResolutionAvailable("1080p", source)), true);
+  assert.deepEqual(sources.map(source => buildEncodingOptions(resolveEncodingOptions(choice, source))), [
+    { maxWidth: 1920, maxHeight: 1080, frameRate: 25 },
+    { maxWidth: null, maxHeight: null, frameRate: 25 },
+  ]);
+  assert.deepEqual(choice, { resolution: "1080p", frameRate: 25 });
+  assert.deepEqual(resolveEncodingOptions(choice, null), { resolution: "original", frameRate: 25 });
 });

@@ -10,7 +10,22 @@ export const resolutionProfiles = [
 export type Resolution = typeof resolutionProfiles[number]["id"];
 export type HardwareAcceleration = "software" | "auto" | "nvidia" | "intel" | "amd" | "vaapi" | "apple";
 export type EncodingOptions = { resolution: Resolution; frameRate: number | null };
+export type VideoDimensions = { width: number; height: number };
 export const defaultEncodingOptions: EncodingOptions = { resolution: "original", frameRate: null };
+
+export function isResolutionAvailable(resolution: Resolution, source: VideoDimensions | null | undefined): boolean {
+  if (resolution === "original") return true;
+  if (!source || !Number.isFinite(source.width) || !Number.isFinite(source.height) || source.width <= 0 || source.height <= 0) return false;
+  const profile = resolutionProfiles.find(profile => profile.id === resolution);
+  if (!profile?.width || !profile.height) return false;
+  // Profiles are bounding boxes, swapped for portrait video, just like the encoder.
+  // One limiting axis is sufficient, including widescreen sources such as 3840 × 1600.
+  return Math.min(profile.width / Math.max(source.width, source.height), profile.height / Math.min(source.width, source.height)) <= 1;
+}
+
+export function resolveEncodingOptions(options: EncodingOptions, source: VideoDimensions | null | undefined): EncodingOptions {
+  return isResolutionAvailable(options.resolution, source) ? options : { ...options, resolution: "original" };
+}
 export type AppSettings = {
   naming: { mode: "suffix" | "prefix" | "original"; text: string };
   defaultEncoding: EncodingOptions;

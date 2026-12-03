@@ -27,6 +27,9 @@ logs/
 /.agents/
 /.aws/
 
+# Coursework documentation (local only)
+/documents/
+
 # Local input media and conversion results (including uppercase extensions).
 # Do not ignore *.ts or *.mts: they can be TypeScript source files.
 *.[mM][pP]4

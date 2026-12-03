@@ -4,7 +4,6 @@ export const ru: Record<string, string> = {
   "Quality (resolution)": "Качество (разрешение)",
   "Change FPS": "Изменить FPS", "Original frame rate": "Исходный FPS",
   "Mixed resolutions": "Разное разрешение", "Mixed frame rates": "Разный FPS",
-  "Aspect ratio and orientation are preserved. Smaller videos are not enlarged.": "Сохраняем пропорции и ориентацию. Маленькое видео не увеличиваем.",
   "Video quality and FPS do not apply to audio formats.": "Для аудиоформатов разрешение и FPS не используются.",
   "Conversion options for all files": "Параметры для всех файлов",
   "Hardware acceleration and CPU threads apply to every file in the queue.": "Аппаратное ускорение и потоки CPU применяются ко всем файлам очереди.",

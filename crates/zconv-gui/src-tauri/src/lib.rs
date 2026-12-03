@@ -5,6 +5,8 @@ use desktop::{hide_to_tray, quit_app, set_app_language};
 use tauri::Manager;
 mod conversion;
 use conversion::{convert_batch, set_conversion_paused, stop_conversion};
+mod media;
+use media::media_dimensions;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
@@ -77,6 +79,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             greet,
             media_thumbnail,
+            media_dimensions,
             convert_batch,
             set_conversion_paused,
             stop_conversion,

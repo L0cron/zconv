@@ -9,7 +9,7 @@ import { NativeSelect, NativeSelectOption } from "../../components/ui/native-sel
 import EncodingSettings from "./EncodingSettings";
 import FilePreview from "./FilePreview";
 import SameFormatNotice from "./SameFormatNotice";
-import { resolutionProfiles } from "../lib/settings";
+import { resolutionProfiles, resolveEncodingOptions } from "../lib/settings";
 import { formats, useQueue, type EncodingOptions } from "./ConversionContext";
 export function FormatOptions() {
     return <>{formats.map(format => <NativeSelectOption key={format} value={format}>.{format}</NativeSelectOption>)}</>;
@@ -27,10 +27,11 @@ export default function Converter() {
     const [picking, setPicking] = useState(false);
     const [editingFileId, setEditingFileId] = useState<string | null>(null);
     const displayedFormat = files[0]?.format ?? format;
-    const displayedOptions = files[0]?.encodingOptions ?? encodingOptions;
+    const fileOptions = files.map(file => resolveEncodingOptions(file.encodingOptions ?? encodingOptions, file.dimensions));
+    const displayedOptions = fileOptions[0] ?? encodingOptions;
     const mixedFormats = files.some(file => file.format !== displayedFormat);
     const mixedFields = (Object.keys(displayedOptions) as (keyof EncodingOptions)[])
-        .filter(key => files.some(file => (file.encodingOptions ?? encodingOptions)[key] !== displayedOptions[key]));
+        .filter(key => fileOptions.some(options => options[key] !== displayedOptions[key]));
     function applyGlobalOptions(patch: Partial<EncodingOptions>) {
         setEncodingOptions(current => ({ ...current, ...patch }));
         setFiles(current => current.map(file => ({
@@ -88,7 +89,7 @@ export default function Converter() {
           </NativeSelect>
         </div>
         <section className="global-encoding" aria-label={t("Conversion options for all files")}>
-          <EncodingSettings options={displayedOptions} disabled={running} onChange={applyGlobalOptions} mixedFields={mixedFields} audioOnly={files.every(file => audioFormats.includes(file.format))} />
+          <EncodingSettings options={displayedOptions} disabled={running} onChange={applyGlobalOptions} mixedFields={mixedFields} audioOnly={files.every(file => audioFormats.includes(file.format))} sources={files.filter(file => !audioFormats.includes(file.format)).map(file => file.dimensions)} />
         </section>
         <ul className="file-list">
           {files.map(file => (<li className="file-entry" key={file.id}>
@@ -96,7 +97,7 @@ export default function Converter() {
                 <FilePreview file={file}/>
                 <div className="file-details">
                   <strong title={file.name}>{file.name}</strong>
-                  <small>{describeOptions(file.encodingOptions ?? encodingOptions, t)}</small>
+                  <small>{file.dimensions && <>{file.dimensions.width} × {file.dimensions.height} · </>}{describeOptions(resolveEncodingOptions(file.encodingOptions ?? encodingOptions, file.dimensions), t)}</small>
                 </div>
                 <div className="file-entry-actions">
                   <div className="file-format-select">
@@ -118,7 +119,7 @@ export default function Converter() {
                 </div>
               </div>
               <div className="file-encoding" id={`encoding-${file.id}`} hidden={files.length < 2 || editingFileId !== file.id}>
-                {files.length > 1 && editingFileId === file.id && (<EncodingSettings options={file.encodingOptions ?? encodingOptions} disabled={running} audioOnly={audioFormats.includes(file.format)} onChange={patch => applyFileOptions(file.id, patch)}/>)}
+                {files.length > 1 && editingFileId === file.id && (<EncodingSettings options={resolveEncodingOptions(file.encodingOptions ?? encodingOptions, file.dimensions)} disabled={running} audioOnly={audioFormats.includes(file.format)} sources={[file.dimensions]} onChange={patch => applyFileOptions(file.id, patch)}/>)}
               </div>
             </li>))}
         </ul>

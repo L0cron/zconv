@@ -3,7 +3,9 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useNavigate } from "react-router";
 import { Upload } from "lucide-react";
-import { loadSettings, settingsKey, buildEncodingOptions, buildGlobalOptions, type AppSettings, type EncodingOptions, type HardwareAcceleration } from "../lib/settings";
+import { loadSettings, settingsKey, buildEncodingOptions, buildGlobalOptions, resolveEncodingOptions, type AppSettings, type EncodingOptions, type HardwareAcceleration, type VideoDimensions } from "../lib/settings";
+import { readVideoDimensions } from "../lib/media-dimensions";
+import { createPreviewCache } from "../lib/preview-cache";
 
 import { useI18n } from "../lib/i18n";
 
@@ -11,7 +13,7 @@ export { defaultEncodingOptions } from "../lib/settings";
 export type { AppSettings, EncodingOptions } from "../lib/settings";
 
 export const formats = ["mp4", "mkv", "webm", "mov", "avi", "mp3", "wav", "flac", "ogg", "aac"];
-export type QueuedFile = { id: string; name: string; size?: number; path?: string; file?: File; format: string; encodingOptions?: EncodingOptions };
+export type QueuedFile = { id: string; name: string; size?: number; path?: string; file?: File; format: string; encodingOptions?: EncodingOptions; dimensions?: VideoDimensions | null };
 export type BatchProgress = {
   current: number;
   total: number;
@@ -66,6 +68,8 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
   const [hardwareError, setHardwareError] = useState("");
   const [encodingOptions, setEncodingOptions] = useState(settings.defaultEncoding);
   const [files, setFiles] = useState<QueuedFile[]>([]);
+  const dimensionRequests = useRef(new Set<string>());
+  const dimensionReader = useRef(createPreviewCache<VideoDimensions | null>());
   const [batchFiles, setBatchFiles] = useState<QueuedFile[]>([]);
   const [format, setFormat] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -87,6 +91,19 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
     if (files.length === 0) setEncodingOptions(settings.defaultEncoding);
   }, [files.length, settings.defaultEncoding]);
 
+  useEffect(() => {
+    const pending = dimensionRequests.current;
+    for (const id of pending) if (!files.some(file => file.id === id)) pending.delete(id);
+    for (const file of files) {
+      if (file.dimensions !== undefined || pending.has(file.id)) continue;
+      pending.add(file.id);
+      void dimensionReader.current.get(file.id, () => readVideoDimensions(file)).catch(() => null).then(dimensions => {
+        setFiles(current => current.some(item => item.id === file.id) ? current.map(item => item.id === file.id ? { ...item, dimensions } : item) : current);
+        pending.delete(file.id);
+      });
+    }
+  }, [files]);
+
   async function refreshHardware() {
     if (!isTauri() || hardwareRequest.current) return;
     hardwareRequest.current = true;
@@ -105,9 +122,10 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
     setSettings(next);
   }
 
+  const queueRevision = JSON.stringify(files.map(file => ({ id: file.id, format: file.format, options: file.encodingOptions })));
   useEffect(() => {
     if (!runningRef.current) { setProgress(null); setBatchFiles([]); setOutputs([]); setConversionError(""); setControlError(""); setStopped(false); }
-  }, [files, format, encodingOptions]);
+  }, [queueRevision, format, encodingOptions]);
 
   useEffect(() => {
     const stopOnUnload = () => {
@@ -148,7 +166,7 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
         files: selected.map(file => ({
           path: file.path,
           format: file.format,
-          options: buildEncodingOptions(file.encodingOptions ?? encodingOptions),
+          options: buildEncodingOptions(resolveEncodingOptions(file.encodingOptions ?? encodingOptions, file.dimensions)),
         })),
         outputOptions: { naming: settings.naming, extraOptions: settings.extraOptions },
         parallelJobs: settings.parallelJobs,
