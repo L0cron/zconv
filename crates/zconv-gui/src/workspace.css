@@ -69,7 +69,8 @@
 .progress-heading { display: grid; grid-template-columns: minmax(80px, 1fr) minmax(0, 2fr) minmax(80px, 1fr); gap: 18px; align-items: center; margin-bottom: 18px; }
 .progress-caption { display: block; color: var(--muted-foreground); font-size: 11px; margin-bottom: 6px; }
 .progress-files strong, .progress-time strong { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.progress-time { text-align: right; }.current-file { min-width: 0; text-align: center; }
+.progress-time { min-width: 0; text-align: right; white-space: nowrap; }
+.progress-time-hidden { visibility: hidden; }.current-file { min-width: 0; text-align: center; }
 .current-file > span { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 8px; }
 .conversion-file-progress { max-width: 160px; margin: 0 auto; }
 .conversion-file-progress [data-slot="progress-track"] { background: var(--border); height: 3px; }

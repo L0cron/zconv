@@ -87,7 +87,7 @@ export const ru: Record<string, string> = {
   "CPU threads are shared between parallel jobs when set to Auto.": "В режиме «Авто» потоки CPU распределяются между параллельными задачами.",
   "Preparing": "Подготовка", "Queued": "В очереди", "Converting": "Конвертация", "Completed": "Готово",
   "Complete": "Готово", "Failed": "Ошибка", "Paused": "Пауза", "Stopped": "Остановлено", "Choose format": "Выберите формат",
-  "Stopping…": "Останавливаем…", "Calculating…": "Вычисляем…", "Pause": "Пауза", "Resume": "Продолжить", "Stop": "Остановить",
+  "Stopping…": "Останавливаем…", "Pause": "Пауза", "Resume": "Продолжить", "Stop": "Остановить",
   "Convert": "Конвертировать", "Convert again": "Повторить", "Conversion progress": "Прогресс конвертации",
   "Completed files": "Готовые файлы", "Current files": "Текущий файл", "Time left": "Осталось",
   "Current file progress": "Прогресс файла", "Overall conversion progress": "Общий прогресс",

@@ -201,22 +201,30 @@ pub fn convert_batch(
                 }
             })
             .sum();
-        let fraction = processed / total as f64;
-        let progress_unknown = state.event.tasks.iter().any(|task| {
-            matches!(task.status, TaskStatus::Preparing | TaskStatus::Running)
-                && task.progress.is_none()
-        });
-        state.event.overall_progress = (!progress_unknown).then_some(fraction);
-        state.event.eta_seconds = if progress_unknown {
+        let unknown_duration = state
+            .event
+            .tasks
+            .iter()
+            .any(|task| task.status == TaskStatus::Running && task.progress.is_none());
+        // Preparing the next file does not invalidate progress from other workers.
+        if !unknown_duration && state.event.tasks.iter().any(|task| task.progress.is_some()) {
+            state.event.overall_progress = Some(processed / total as f64);
+        }
+        let previous_eta = state.event.eta_seconds;
+        state.event.eta_seconds = if unknown_duration {
+            state.eta.samples.clear();
             None
         } else if state.event.completed == total {
             Some(0.0)
         } else {
-            state.eta.update(
-                control.active_time().saturating_sub(baseline).as_secs_f64(),
-                processed,
-                total as f64 - processed,
-            )
+            state
+                .eta
+                .update(
+                    control.active_time().saturating_sub(baseline).as_secs_f64(),
+                    processed,
+                    total as f64 - processed,
+                )
+                .or(previous_eta)
         };
         if force || state.last_emit.elapsed() >= Duration::from_millis(100) {
             state.last_emit = Instant::now();

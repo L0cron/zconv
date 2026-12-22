@@ -140,9 +140,7 @@ fn workers_are_bounded_and_results_do_not_overwrite_each_other() {
                 .filter(|task| matches!(task.status, TaskStatus::Preparing | TaskStatus::Running))
                 .count();
             peak.fetch_max(active, Ordering::Relaxed);
-            if let Some(fraction) = event.overall_progress {
-                fractions.lock().unwrap().push(fraction);
-            }
+            fractions.lock().unwrap().push(event.overall_progress);
         },
     )
     .unwrap();
@@ -165,7 +163,9 @@ fn workers_are_bounded_and_results_do_not_overwrite_each_other() {
     }
     assert_eq!(fs::read(input).unwrap(), original);
     let fractions = fractions.lock().unwrap();
-    assert_eq!(fractions.last(), Some(&1.0));
+    assert_eq!(fractions.first(), Some(&None));
+    assert_eq!(fractions.last(), Some(&Some(1.0)));
+    // A worker preparing its next file must not reset a known overall percentage.
     assert!(fractions.windows(2).all(|pair| pair[1] >= pair[0]));
 }
 
