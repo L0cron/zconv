@@ -50,6 +50,11 @@ cargo run -p zconv-cli -- input.mp4 output.webm
 cargo run -p zconv-cli -- -i first.mp4 second.mov -o first.mkv second.webm
 ```
 
+CLI выводит прогресс в stderr: отдельную шкалу для каждого файла и общую
+шкалу по числу готовых файлов, если их несколько. В терминале шкалы
+обновляются на месте. Без известной длительности текущий процент
+обозначается `--%` до завершения файла.
+
 В каталоге `crates/zconv-gui`:
 
 ```sh

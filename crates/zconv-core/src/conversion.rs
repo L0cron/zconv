@@ -201,7 +201,11 @@ pub(crate) fn convert_with_details(
 }
 
 /// Converts to the exact requested path, refusing to overwrite any existing file.
-pub(crate) fn convert_to_path(input: &Path, output: &Path) -> io::Result<()> {
+pub(crate) fn convert_to_path(
+    input: &Path,
+    output: &Path,
+    progress: impl FnMut(f64),
+) -> io::Result<()> {
     let format = output
         .extension()
         .and_then(|extension| extension.to_str())
@@ -242,7 +246,7 @@ pub(crate) fn convert_to_path(input: &Path, output: &Path) -> io::Result<()> {
         &ConversionControl::default(),
         &EncodingOptions::default(),
         vec![],
-        |_| {},
+        progress,
     )
     .map(|_| ())
 }

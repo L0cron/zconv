@@ -68,6 +68,12 @@ fn cli_transcodes_video_and_audio_and_handles_failures() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(!String::from_utf8_lossy(&output.stdout).contains("not found"));
+    let progress = String::from_utf8_lossy(&output.stderr);
+    assert!(progress.starts_with("Total files: 1\n"));
+    assert!(progress.contains("└─ |"));
+    assert!(progress.contains("100%|> ✓"));
+    assert!(!progress.contains("-> 1/1"));
+    assert!(!progress.contains('\x1b'));
     let metadata = Command::new("ffprobe")
         .args([
             "-v",
@@ -98,6 +104,16 @@ fn cli_transcodes_video_and_audio_and_handles_failures() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    let progress = String::from_utf8_lossy(&output.stderr);
+    assert!(progress.starts_with("Total files: 2\n"));
+    assert_eq!(
+        progress
+            .lines()
+            .filter(|line| line.starts_with("└─"))
+            .count(),
+        2
+    );
+    assert!(progress.lines().last().unwrap().starts_with("-> 2/2 |"));
     for name in ["audio.mp3", "audio.wav"] {
         assert!(fs::metadata(fixture.0.join(name)).unwrap().len() > 0);
     }
@@ -139,6 +155,24 @@ fn cli_transcodes_video_and_audio_and_handles_failures() {
     assert_eq!(output.status.code(), Some(1));
     assert!(!output.stderr.is_empty());
     assert!(!fixture.0.join("failed.webm").exists());
+
+    let output = fixture.run(&[
+        "-i",
+        "./-видео с пробелами.mp4",
+        "broken.mp4",
+        "./-видео с пробелами.mp4",
+        "-o",
+        "first.wav",
+        "failed.webm",
+        "skipped.wav",
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    let progress = String::from_utf8_lossy(&output.stderr);
+    assert!(progress.contains("%|> ✗"));
+    let total = progress.lines().last().unwrap();
+    assert!(total.starts_with("-> 1/3 |") && total.ends_with("33%|>"));
+    assert!(fixture.0.join("first.wav").exists());
+    assert!(!fixture.0.join("skipped.wav").exists());
 
     let output = fixture.run(&["missing.mp4", "missing.webm"]);
     assert_eq!(output.status.code(), Some(1));

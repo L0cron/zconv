@@ -1,13 +1,19 @@
 use colored::Colorize;
-use std::{ffi::OsString, path::PathBuf, process::exit};
+use std::{
+    ffi::OsString,
+    io::{self, IsTerminal},
+    path::PathBuf,
+    process::exit,
+};
 use zconv_core::{
+    conversion::duration,
     encoders::ffmpeg::{check_ffmpeg, run_ffmpeg},
-    files::convert_file,
+    files::convert_file_with_progress,
     get_version as core_version,
 };
 
 mod terminal;
-use terminal::{error, success};
+use terminal::{ProgressDisplay, error, progress_columns, success};
 
 const HELP: &str = "Usage:
   zconv input.ext output.ext
@@ -157,19 +163,39 @@ fn main() {
         error("FFmpeg was not found or could not be run. Install it and add it to PATH.");
         exit(127);
     }
-    println!(
-        "{} (zconv-core v{})",
-        format!("zconv v{}", env!("CARGO_PKG_VERSION")).cyan(),
-        core_version()
-    );
+    let columns = progress_columns();
+    let show_standard_messages = !io::stdout().is_terminal() || columns.is_none();
+    if show_standard_messages {
+        println!(
+            "{} (zconv-core v{})",
+            format!("zconv v{}", env!("CARGO_PKG_VERSION")).cyan(),
+            core_version()
+        );
+    }
+
+    let mut display = ProgressDisplay::new(io::stderr(), pairs.len(), columns);
     for (input, output) in pairs {
-        match convert_file(&input, &output) {
-            Ok(()) => success(&format!("Saved {}", output.display())),
+        display.start(&input, &output);
+        let media_duration = columns.and_then(|_| duration(&input));
+        if media_duration.is_some() {
+            display.update(0);
+        }
+        let result = convert_file_with_progress(&input, &output, |seconds| {
+            if let Some(duration) = media_duration {
+                display.update((seconds / duration * 100.0).clamp(0.0, 99.0) as u8);
+            }
+        });
+        display.finish_file(result.is_ok());
+        match result {
+            Ok(()) if show_standard_messages => success(&format!("Saved {}", output.display())),
+            Ok(()) => {}
             Err(reason) => {
                 error(&format!("{}: {reason}", input.display()));
+                display.show_total(true);
                 exit(1);
             }
         }
+        display.show_total(false);
     }
 }
 
