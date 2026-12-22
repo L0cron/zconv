@@ -1,6 +1,6 @@
 use crate::control::{ConversionControl, pause_process};
 use crate::encoding::EncodingOptions;
-use crate::output::OutputOptions;
+use crate::output::{OUTPUT_EXISTS, OutputDestination, OutputOptions};
 use std::{
     fs::{self, OpenOptions},
     io::{self, BufRead, BufReader, Read},
@@ -173,25 +173,37 @@ pub(crate) fn convert_with_details(
             "Expected an input file",
         ));
     }
-    let stem = output_options
-        .naming
-        .stem(input.file_stem().unwrap_or_default())?;
-    let mut index = 0;
-    let output = loop {
-        let mut name = stem.clone();
-        if index > 0 {
-            name.push(format!("_{index}"));
-        }
-        name.push(format!(".{format}"));
-        let candidate = input.with_file_name(name);
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&candidate)
-        {
-            Ok(_) => break candidate,
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => index += 1,
-            Err(error) => return Err(error),
+    output_options.destination.validate(format, 1)?;
+    let output = if let OutputDestination::File { path } = &output_options.destination {
+        reserve_exact_output(path).map_err(|error| {
+            if error.kind() == io::ErrorKind::AlreadyExists {
+                io::Error::new(error.kind(), OUTPUT_EXISTS)
+            } else {
+                error
+            }
+        })?
+    } else {
+        let stem = output_options
+            .naming
+            .stem(input.file_stem().unwrap_or_default())?;
+        let directory = output_options.destination.directory(&input)?;
+        let mut index = 0;
+        loop {
+            let mut name = stem.clone();
+            if index > 0 {
+                name.push(format!("_{index}"));
+            }
+            name.push(format!(".{format}"));
+            let candidate = directory.join(name);
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&candidate)
+            {
+                Ok(_) => break candidate,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => index += 1,
+                Err(error) => return Err(error),
+            }
         }
     };
     let hardware_encoder = run_conversion(
@@ -224,6 +236,20 @@ pub(crate) fn convert_to_path(
             "Expected an input file",
         ));
     }
+    let output = reserve_exact_output(output)?;
+    run_conversion(
+        &input,
+        &output,
+        &format,
+        &ConversionControl::default(),
+        &EncodingOptions::default(),
+        vec![],
+        progress,
+    )
+    .map(|_| ())
+}
+
+fn reserve_exact_output(output: &Path) -> io::Result<PathBuf> {
     let filename = output.file_name().ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidInput, "Expected an output filename")
     })?;
@@ -239,16 +265,7 @@ pub(crate) fn convert_to_path(
         .write(true)
         .create_new(true)
         .open(&output)?;
-    run_conversion(
-        &input,
-        &output,
-        &format,
-        &ConversionControl::default(),
-        &EncodingOptions::default(),
-        vec![],
-        progress,
-    )
-    .map(|_| ())
+    Ok(output)
 }
 
 fn run_conversion(
@@ -400,11 +417,16 @@ fn run_conversion(
             return Err(error);
         }
         if !status?.success() {
-            return Err(io::Error::other(if diagnostic.trim().is_empty() {
-                "FFmpeg conversion failed".to_owned()
+            let message = if crate::encoding::is_audio_format(format)
+                && diagnostic.contains("does not contain any stream")
+            {
+                "The source has no audio track."
+            } else if diagnostic.trim().is_empty() {
+                "FFmpeg conversion failed"
             } else {
-                diagnostic.trim().to_owned()
-            }));
+                diagnostic.trim()
+            };
+            return Err(io::Error::other(message.to_owned()));
         }
         if !video_encoded {
             hardware_encoder = None;
@@ -569,6 +591,7 @@ mod tests {
                 ..Default::default()
             },
             extra_options: "-ar 22050".to_owned(),
+            ..Default::default()
         };
         let renamed = convert_with_output(
             &input,

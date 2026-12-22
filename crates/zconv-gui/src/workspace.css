@@ -17,6 +17,25 @@
 .settings-switch { display: flex; width: 100%; gap: 16px; align-items: center; justify-content: space-between; min-height: 36px; border-radius: 6px; text-align: left; font-size: 15px; font-weight: 600; cursor: pointer; }
 .settings-switch:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .settings-description { margin: 3px 0 2px; padding-right: 36px; color: var(--muted-foreground); font-size: 14px; line-height: 1.5; }
+.settings-parallel-row label { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 15px; font-weight: 600; }
+.settings-parallel-row [data-slot="native-select-wrapper"] { flex-shrink: 0; min-width: 60px; }
+.settings-defaults { margin-top: 20px; }
+.settings-defaults .video-options { padding-top: 0; padding-bottom: 0; }
+.conversion-error-summary { display: flex; align-items: center; gap: 12px; }
+.conversion-error-summary button { flex-shrink: 0; }
+.conversion-error-preview { display: flex; flex: 1; align-items: center; gap: 7px; min-width: 0; color: #fda4af; font-size: 13px; }
+.conversion-error-first { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.conversion-error-more { flex-shrink: 0; white-space: nowrap; }
+.conversion-logs-backdrop { position: fixed; inset: 0; z-index: 50; background: rgb(0 0 0 / .55); }
+.conversion-logs-dialog { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 50; display: flex; flex-direction: column; width: min(680px, calc(100vw - 32px)); max-height: min(76dvh, 640px); border: 1px solid var(--border); border-radius: 12px; background: var(--popover); color: var(--popover-foreground); }
+.conversion-logs-heading { display: flex; align-items: center; justify-content: space-between; flex: none; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border); font-size: 16px; font-weight: 600; }
+.conversion-logs-entries { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 18px; }
+.conversion-logs-entries:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.conversion-logs-entries li { padding: 14px 0; overflow-wrap: anywhere; }
+.conversion-logs-entries li + li { border-top: 1px solid var(--border); }
+.conversion-logs-entries strong { font-size: 13px; }
+.conversion-logs-entries pre { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted-foreground); font-size: 12px; line-height: 1.5; }
+.queue-error small { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
 .settings-advanced { margin-top: 18px; }
 .settings-advanced > summary, .conversion-history > summary { font-size: 14px; font-weight: 600; }
 .conversion-history { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--border); }
@@ -104,6 +123,8 @@
 }
 
 .global-encoding { padding: 0 20px; border-bottom: 1px solid var(--border); }
+.audio-output-notice { display: flex; align-items: flex-start; gap: 8px; padding: 8px 0 14px; color: #fbbf24; font-size: 13px; line-height: 1.5; }
+.audio-output-notice svg { flex: 0 0 16px; margin-top: 2px; }
 .file-panel .panel-heading { border-bottom: 0; padding-bottom: 8px; }
 .global-encoding-bar, .file-entry-actions { display: flex; align-items: center; gap: 8px; }
 .global-encoding-bar { justify-content: space-between; flex-wrap: wrap; padding-bottom: 12px; }
@@ -190,7 +211,6 @@
 [role='switch'][aria-checked='true'] .switch-track { background: var(--primary); border-color: var(--primary); }
 [role='switch'][aria-checked='true'] .switch-track::after { transform: translateX(14px); background: var(--primary-foreground); }
 .fps-original { display: flex; align-items: center; min-height: 32px; color: var(--muted-foreground); font-size: 12px; }
-.video-options-hint { grid-column: 1 / -1; margin: 0; color: var(--muted-foreground); font-size: 11px; line-height: 1.5; }
 .video-options-actions { grid-column: 3; grid-row: 1; align-self: end; }
 .video-options-actions button { min-height: 32px; border-color: var(--input); background: var(--accent); color: var(--foreground); }
 .global-performance-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 16px 20px; }

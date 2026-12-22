@@ -5,7 +5,7 @@ import { NativeSelect, NativeSelectOption } from "../../components/ui/native-sel
 import EncodingSettings from "../components/EncodingSettings";
 import Disclosure from "../components/Disclosure";
 import { useConversion, type AppSettings } from "../components/ConversionContext";
-import { isValidNamingText } from "../lib/settings";
+import { isValidNamingText, outputFilename } from "../lib/settings";
 import { useI18n } from "../lib/i18n";
 
 type FfmpegStatus = { ffmpeg: string | null; ffprobe: string | null };
@@ -66,7 +66,7 @@ export default function Settings() {
 
   const naming = settings.naming;
   const validName = isValidNamingText(nameText);
-  const example = naming.mode === "prefix" ? `${nameText}video` : naming.mode === "suffix" ? `video${nameText}` : "video";
+  const example = outputFilename("video.mp4", "webm", { mode: naming.mode, text: nameText });
   const threads = Array.from(new Set([1, 2, 4, 8, 16, 32, 64, ...(settings.threads ? [settings.threads] : [])])).sort((a, b) => a - b);
   const bitrates = Array.from(new Set([64, 96, 128, 160, 192, 256, 320, ...(settings.audioBitrate ? [settings.audioBitrate] : [])])).sort((a, b) => a - b);
   const gpuFormats = videoFormats.filter(format => hardwareStatus.some(item => item.available && item.formats.includes(format)));
@@ -91,7 +91,18 @@ export default function Settings() {
       <SettingSwitch id="conversion-history-note" label={t("Keep conversion history")}
         description={t("Save technical details locally. View past conversions in the queue.")}
         checked={settings.recordHistory} onChange={() => save({ recordHistory: !settings.recordHistory })} />
+      <div className="settings-switch-row settings-parallel-row">
+        <label>{t("Parallel files")}<NativeSelect aria-label={t("Parallel files")} value={settings.parallelJobs} onChange={event => save({ parallelJobs: Number(event.target.value) })}>
+            {Array.from({ length: 8 }, (_, index) => index + 1).map(value => <NativeSelectOption key={value} value={value}>{value}</NativeSelectOption>)}
+          </NativeSelect></label>
+      </div>
     </div>
+
+    <section className="settings-group settings-defaults" aria-labelledby="defaults-heading">
+      <h2 id="defaults-heading">{t("Default conversion options")}</h2>
+      <EncodingSettings options={settings.defaultEncoding} disabled={false}
+        onChange={patch => save({ defaultEncoding: { ...settings.defaultEncoding, ...patch } })} />
+    </section>
 
     <Disclosure label={t("Advanced options")} className="settings-advanced">
       <section className="settings-group" aria-labelledby="performance-heading">
@@ -101,19 +112,11 @@ export default function Settings() {
             <NativeSelectOption value="">{t("Auto")}</NativeSelectOption>
             {threads.map(value => <NativeSelectOption key={value} value={value}>{value}</NativeSelectOption>)}
           </NativeSelect></label>
-          <label>{t("Parallel files")}<NativeSelect aria-label={t("Parallel files")} value={settings.parallelJobs} onChange={event => save({ parallelJobs: Number(event.target.value) })}>
-            {Array.from({ length: 8 }, (_, index) => index + 1).map(value => <NativeSelectOption key={value} value={value}>{value}</NativeSelectOption>)}
-          </NativeSelect></label>
           <label>{t("Audio bitrate")}<NativeSelect aria-label={t("Audio bitrate")} value={settings.audioBitrate ?? ""} onChange={event => save({ audioBitrate: event.target.value ? Number(event.target.value) : null })}>
             <NativeSelectOption value="">{t("Auto")}</NativeSelectOption>
             {bitrates.map(value => <NativeSelectOption key={value} value={value}>{t("{value} kbps", { value })}</NativeSelectOption>)}
           </NativeSelect></label>
         </div>
-      </section>
-      <section className="settings-group" aria-labelledby="defaults-heading">
-        <h2 id="defaults-heading">{t("Default conversion options")}</h2>
-        <EncodingSettings options={settings.defaultEncoding} disabled={false}
-          onChange={patch => save({ defaultEncoding: { ...settings.defaultEncoding, ...patch } })} />
       </section>
       <section className="settings-group" aria-labelledby="naming-heading">
         <h2 id="naming-heading">{t("Conversion name format")}</h2>
@@ -130,7 +133,7 @@ export default function Settings() {
           }} /></label>}
         </div>
         <p id="naming-note" className={!validName && naming.mode !== "original" ? "conversion-error" : "settings-hint"}>
-          {!validName && naming.mode !== "original" ? t("Enter text valid in a filename.") : t("Example: {name}.webm. If the name already exists, zconv adds a number.", { name: example })}
+          {!validName && naming.mode !== "original" ? t("Enter text valid in a filename.") : t("Example: {name}. If the name already exists, zconv adds a number.", { name: example })}
         </p>
       </section>
       <section className="settings-group">

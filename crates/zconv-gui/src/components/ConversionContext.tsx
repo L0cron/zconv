@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useNavigate } from "react-router";
 import { Upload } from "lucide-react";
-import { loadSettings, settingsKey, buildEncodingOptions, buildGlobalOptions, resolveEncodingOptions, type AppSettings, type EncodingOptions, type VideoDimensions } from "../lib/settings";
-import { readVideoDimensions } from "../lib/media-dimensions";
+import { loadSettings, settingsKey, buildEncodingOptions, buildGlobalOptions, outputFilename, resolveEncodingOptions, type AppSettings, type EncodingOptions } from "../lib/settings";
+import { readMediaInfo, type MediaInfo } from "../lib/media-dimensions";
 import { createPreviewCache } from "../lib/preview-cache";
 
 import { useI18n } from "../lib/i18n";
@@ -13,8 +14,20 @@ export { defaultEncodingOptions } from "../lib/settings";
 export type { AppSettings, EncodingOptions } from "../lib/settings";
 
 export const audioFormats = ["mp3", "wav", "flac", "ogg", "aac"];
-export const formats = ["mp4", "mkv", "webm", "mov", "avi", ...audioFormats];
-export type QueuedFile = { id: string; name: string; size?: number; path?: string; file?: File; format: string; encodingOptions?: EncodingOptions; dimensions?: VideoDimensions | null };
+export const videoFormats = ["mp4", "mkv", "webm", "mov", "avi"];
+export type QueuedFile = { id: string; name: string; size?: number; path?: string; file?: File; format: string; encodingOptions?: EncodingOptions; media?: MediaInfo | null };
+type OutputDestination = { kind: "file" | "directory"; path: string };
+
+export function lacksRequiredAudio(file: QueuedFile): boolean {
+  return audioFormats.includes(file.format) && file.media?.hasAudio === false;
+}
+
+function sourceDirectory(path: string): string {
+  const slash = path.lastIndexOf("/");
+  const separator = path.startsWith("/") ? slash : Math.max(slash, path.lastIndexOf("\\"));
+  return path.slice(0, separator + 1);
+}
+
 export type BatchProgress = {
   current: number;
   total: number;
@@ -47,7 +60,9 @@ type ConversionState = {
   progress: BatchProgress | null;
   conversionError: string;
   outputs: string[];
-  waitingForDimensions: boolean;
+  waitingForMedia: boolean;
+  choosingDestination: boolean;
+  destinationError: string;
   startConversion: () => Promise<void>;
   batchFiles: QueuedFile[];
   files: QueuedFile[];
@@ -73,8 +88,8 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
   const [hardwareError, setHardwareError] = useState("");
   const [encodingOptions, setEncodingOptions] = useState(settings.defaultEncoding);
   const [files, setFiles] = useState<QueuedFile[]>([]);
-  const dimensionRequests = useRef(new Set<string>());
-  const dimensionReader = useRef(createPreviewCache<VideoDimensions | null>());
+  const mediaRequests = useRef(new Set<string>());
+  const mediaReader = useRef(createPreviewCache<MediaInfo | null>());
   const [batchFiles, setBatchFiles] = useState<QueuedFile[]>([]);
   const [format, setFormat] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -86,6 +101,9 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
   const [conversionError, setConversionError] = useState("");
   const [outputs, setOutputs] = useState<string[]>([]);
   const runningRef = useRef(false);
+  const destinationRequest = useRef(false);
+  const [choosingDestination, setChoosingDestination] = useState(false);
+  const [destinationError, setDestinationError] = useState("");
   const [paused, setPaused] = useState(false);
   const [stopped, setStopped] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -97,13 +115,13 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
   }, [files.length, settings.defaultEncoding]);
 
   useEffect(() => {
-    const pending = dimensionRequests.current;
+    const pending = mediaRequests.current;
     for (const id of pending) if (!files.some(file => file.id === id)) pending.delete(id);
     for (const file of files) {
-      if (file.dimensions !== undefined || pending.has(file.id)) continue;
+      if (file.media !== undefined || pending.has(file.id)) continue;
       pending.add(file.id);
-      void dimensionReader.current.get(file.id, () => readVideoDimensions(file)).catch(() => null).then(dimensions => {
-        setFiles(current => current.some(item => item.id === file.id) ? current.map(item => item.id === file.id ? { ...item, dimensions } : item) : current);
+      void mediaReader.current.get(file.id, () => readMediaInfo(file)).catch(() => null).then(media => {
+        setFiles(current => current.some(item => item.id === file.id) ? current.map(item => item.id === file.id ? { ...item, media } : item) : current);
         pending.delete(file.id);
       });
     }
@@ -148,20 +166,53 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const selected = files.filter(file => file.format);
-  const waitingForDimensions = selected.some(file =>
-    file.path && file.dimensions === undefined && !audioFormats.includes(file.format)
-    && (file.encodingOptions ?? encodingOptions).resolution !== "original"
+  const selected = files.filter(file => file.format && !lacksRequiredAudio(file));
+  const waitingForMedia = selected.some(file =>
+    file.path && file.media === undefined
+    && (audioFormats.includes(file.format) || (file.encodingOptions ?? encodingOptions).resolution !== "original")
   );
 
+  async function chooseDestination(): Promise<OutputDestination | null> {
+    const first = selected[0];
+    const directory = sourceDirectory(first.path ?? "");
+    if (selected.length > 1) {
+      const path = await open({ title: t("Choose output folder"), defaultPath: directory, directory: true, multiple: false });
+      return typeof path === "string" ? { kind: "directory", path } : null;
+    }
+    const path = await save({
+      title: t("Save converted file"),
+      defaultPath: directory + outputFilename(first.name, first.format, settings.naming),
+      filters: [{ name: first.format.toUpperCase(), extensions: [first.format] }],
+    });
+    if (!path) return null;
+    const extension = `.${first.format}`;
+    return { kind: "file", path: path.toLowerCase().endsWith(extension) ? path : path + extension };
+  }
+
   async function startConversion() {
-    if (runningRef.current || !selected.length || waitingForDimensions) return;
-    setConversionError("");
-    setHistoryError("");
+    if (runningRef.current || destinationRequest.current || !selected.length || waitingForMedia) return;
     if (!isTauri() || selected.some(file => !file.path)) {
       setConversionError("Open files in the desktop app to convert them.");
       return;
     }
+
+    destinationRequest.current = true;
+    setChoosingDestination(true);
+    setDestinationError("");
+    let destination: OutputDestination | null;
+    try {
+      destination = await chooseDestination();
+    } catch (reason) {
+      setDestinationError(`${t("Could not choose a save location")}: ${String(reason)}`);
+      return;
+    } finally {
+      destinationRequest.current = false;
+      setChoosingDestination(false);
+    }
+    if (!destination) return;
+
+    setConversionError("");
+    setHistoryError("");
     setBatchFiles(selected);
     runningRef.current = true;
     setRunning(true);
@@ -178,9 +229,9 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
         files: selected.map(file => ({
           path: file.path,
           format: file.format,
-          options: buildEncodingOptions(resolveEncodingOptions(file.encodingOptions ?? encodingOptions, file.dimensions)),
+          options: buildEncodingOptions(resolveEncodingOptions(file.encodingOptions ?? encodingOptions, file.media?.dimensions)),
         })),
-        outputOptions: { naming: settings.naming, extraOptions: settings.extraOptions },
+        outputOptions: { naming: settings.naming, extraOptions: settings.extraOptions, destination },
         parallelJobs: settings.parallelJobs,
         globalOptions: { ...buildGlobalOptions(settings), recordHistory: settings.recordHistory },
         onProgress: channel,
@@ -223,15 +274,15 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
   }
 
   const addFiles = useCallback((incoming: FileList | null) => {
-    if (runningRef.current || !incoming?.length) return;
+    if (runningRef.current || destinationRequest.current || !incoming?.length) return;
     const selected = Array.from(incoming);
     setFiles(current => [...current, ...selected.filter(file => !current.some(item => item.file?.name === file.name && item.file.size === file.size && item.file.lastModified === file.lastModified)).map(file => ({ id: crypto.randomUUID(), name: file.name, size: file.size, file, format }))]);
     navigate("/");
   }, [navigate, format]);
 
   const addPaths = useCallback((paths: string[]) => {
-    if (runningRef.current || !paths.length) return;
-    setFiles(current => [...current, ...Array.from(new Set(paths)).filter(path => !current.some(file => file.path === path)).map(path => ({ id: crypto.randomUUID(), path, name: path.split(/[\\/]/).pop() || path, format }))]);
+    if (runningRef.current || destinationRequest.current || !paths.length) return;
+    setFiles(current => [...current, ...Array.from(new Set(paths)).filter(path => !current.some(file => file.path === path)).map(path => ({ id: crypto.randomUUID(), path, name: path.slice(sourceDirectory(path).length) || path, format }))]);
     navigate("/");
   }, [navigate, format]);
 
@@ -283,7 +334,7 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
   }, [addPaths, t]);
 
   const queueState = useMemo(() => ({ files, setFiles, format, setFormat, addFiles, addPaths, running, encodingOptions, setEncodingOptions }), [files, format, addFiles, addPaths, running, encodingOptions]);
-  return <QueueContext.Provider value={queueState}><ConversionContext.Provider value={{ hardwareStatus, hardwareChecking, hardwareError, refreshHardware, settings, updateSettings, historyError, encodingOptions, setEncodingOptions, batchFiles, paused, stopped, stopping, controlBusy, controlError, togglePause, stopConversion, running, progress, conversionError, outputs, waitingForDimensions, startConversion, files, setFiles, format, setFormat, addFiles, addPaths }}>
+  return <QueueContext.Provider value={queueState}><ConversionContext.Provider value={{ hardwareStatus, hardwareChecking, hardwareError, refreshHardware, settings, updateSettings, historyError, encodingOptions, setEncodingOptions, batchFiles, paused, stopped, stopping, controlBusy, controlError, togglePause, stopConversion, running, progress, conversionError, outputs, waitingForMedia, choosingDestination, destinationError, startConversion, files, setFiles, format, setFormat, addFiles, addPaths }}>
     {children}
     {dragging && <div className="app-drop-overlay" aria-live="polite"><Upload size={56} strokeWidth={1.4} /><span>{t("Drop files anywhere")}</span></div>}
     {dropError && <div className="drop-error" role="alert">{t(dropError)}</div>}

@@ -7,6 +7,13 @@ pub(crate) struct VideoDimensions {
     height: u32,
 }
 
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MediaInfo {
+    dimensions: Option<VideoDimensions>,
+    has_audio: bool,
+}
+
 #[derive(Deserialize)]
 struct Probe {
     streams: Vec<Stream>,
@@ -14,6 +21,9 @@ struct Probe {
 
 #[derive(Deserialize)]
 struct Stream {
+    codec_type: Option<String>,
+    #[serde(default)]
+    disposition: Disposition,
     width: Option<u32>,
     height: Option<u32>,
     #[serde(default)]
@@ -22,7 +32,13 @@ struct Stream {
     tags: std::collections::HashMap<String, String>,
 }
 
-fn video_dimensions(path: &Path) -> Result<Option<VideoDimensions>, String> {
+#[derive(Default, Deserialize)]
+struct Disposition {
+    #[serde(default)]
+    attached_pic: u8,
+}
+
+fn media_info_for(path: &Path) -> Result<MediaInfo, String> {
     let path = std::fs::canonicalize(path).map_err(|error| error.to_string())?;
     if !path.is_file() {
         return Err("Expected a media file".to_owned());
@@ -32,10 +48,8 @@ fn video_dimensions(path: &Path) -> Result<Option<VideoDimensions>, String> {
         .args([
             "-v",
             "error",
-            "-select_streams",
-            "V:0",
             "-show_entries",
-            "stream=width,height:stream_side_data=rotation:stream_tags=rotate",
+            "stream=codec_type,width,height:stream_disposition=attached_pic:stream_side_data=rotation:stream_tags=rotate",
             "-of",
             "json",
             "-i",
@@ -52,14 +66,27 @@ fn video_dimensions(path: &Path) -> Result<Option<VideoDimensions>, String> {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
     }
     let probe: Probe = serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())?;
-    let Some(stream) = probe.streams.into_iter().next() else {
-        return Ok(None);
-    };
-    let (Some(mut width), Some(mut height)) = (stream.width, stream.height) else {
-        return Ok(None);
-    };
+    let has_audio = probe
+        .streams
+        .iter()
+        .any(|stream| stream.codec_type.as_deref() == Some("audio"));
+    let dimensions = probe
+        .streams
+        .iter()
+        .find(|stream| {
+            stream.codec_type.as_deref() == Some("video") && stream.disposition.attached_pic == 0
+        })
+        .and_then(video_dimensions);
+    Ok(MediaInfo {
+        dimensions,
+        has_audio,
+    })
+}
+
+fn video_dimensions(stream: &Stream) -> Option<VideoDimensions> {
+    let (mut width, mut height) = (stream.width?, stream.height?);
     if width == 0 || height == 0 {
-        return Ok(None);
+        return None;
     }
     let rotation = stream
         .side_data_list
@@ -76,12 +103,12 @@ fn video_dimensions(path: &Path) -> Result<Option<VideoDimensions>, String> {
     if (rotation.rem_euclid(180.0) - 90.0).abs() < 0.01 {
         std::mem::swap(&mut width, &mut height);
     }
-    Ok(Some(VideoDimensions { width, height }))
+    Some(VideoDimensions { width, height })
 }
 
 #[tauri::command]
-pub(crate) async fn media_dimensions(path: String) -> Result<Option<VideoDimensions>, String> {
-    tauri::async_runtime::spawn_blocking(move || video_dimensions(Path::new(&path)))
+pub(crate) async fn media_info(path: String) -> Result<MediaInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || media_info_for(Path::new(&path)))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -149,20 +176,27 @@ mod tests {
             audio.as_os_str(),
         ]);
         assert_eq!(
-            video_dimensions(&input).unwrap(),
+            media_info_for(&input).unwrap().dimensions,
             Some(VideoDimensions {
                 width: 1280,
                 height: 720
             })
         );
         assert_eq!(
-            video_dimensions(&rotated).unwrap(),
+            media_info_for(&rotated).unwrap().dimensions,
             Some(VideoDimensions {
                 width: 720,
                 height: 1280
             })
         );
-        assert_eq!(video_dimensions(&audio).unwrap(), None);
-        assert!(video_dimensions(&directory).is_err());
+        assert_eq!(
+            media_info_for(&audio).unwrap(),
+            MediaInfo {
+                dimensions: None,
+                has_audio: true
+            }
+        );
+        assert!(!media_info_for(&input).unwrap().has_audio);
+        assert!(media_info_for(&directory).is_err());
     }
 }

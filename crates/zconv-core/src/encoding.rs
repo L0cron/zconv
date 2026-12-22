@@ -2,6 +2,10 @@ use crate::hardware::{HardwareAcceleration, HardwareEncoder};
 use serde::Deserialize;
 use std::{io, process::Command};
 
+pub(crate) fn is_audio_format(format: &str) -> bool {
+    matches!(format, "mp3" | "wav" | "flac" | "ogg" | "aac")
+}
+
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SpeedPreset {
@@ -66,7 +70,7 @@ impl EncodingOptions {
         format: &str,
         hardware: Option<&HardwareEncoder>,
     ) {
-        let audio_only = matches!(format, "mp3" | "wav" | "flac" | "ogg" | "aac");
+        let audio_only = is_audio_format(format);
         if audio_only {
             command.arg("-vn");
         } else {

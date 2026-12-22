@@ -10,16 +10,15 @@ type SettingsProps = {
   disabled: boolean;
   onChange: (patch: Partial<EncodingOptions>) => void;
   mixedFields?: (keyof EncodingOptions)[];
-  audioOnly?: boolean;
   sources?: (VideoDimensions | null | undefined)[];
 };
 
-export default function EncodingSettings({ options, disabled, onChange, mixedFields = [], audioOnly = false, sources }: SettingsProps) {
+export default function EncodingSettings({ options, disabled, onChange, mixedFields = [], sources }: SettingsProps) {
   const { t } = useI18n();
   const lastFrameRate = useRef(options.frameRate ?? 30);
   const fpsEnabled = options.frameRate !== null;
   const rates = Array.from(new Set([24, 25, 30, 50, 60, ...(options.frameRate ? [options.frameRate] : [])])).sort((a, b) => a - b);
-  return <fieldset disabled={disabled || audioOnly} className="video-options">
+  return <fieldset disabled={disabled} className="video-options">
     <label className="resolution-field">{t("Quality (resolution)")}
       <NativeSelect aria-label={t("Quality (resolution)")} value={mixedFields.includes("resolution") ? "mixed" : options.resolution} onChange={event => onChange({ resolution: event.target.value as EncodingOptions["resolution"] })}>
         {mixedFields.includes("resolution") && <NativeSelectOption value="mixed" disabled>{t("Mixed resolutions")}</NativeSelectOption>}
@@ -37,7 +36,6 @@ export default function EncodingSettings({ options, disabled, onChange, mixedFie
       }}>{rates.map(rate => <NativeSelectOption key={rate} value={rate}>{t("{value} fps", { value: rate })}</NativeSelectOption>)}</NativeSelect> : <span className="fps-original">{t("Auto FPS")}</span>}
       {mixedFields.includes("frameRate") && <span className="fps-original">{t("Mixed frame rates")}</span>}
     </div>
-    {audioOnly && <p className="video-options-hint">{t("Video quality and FPS do not apply to audio formats.")}</p>}
     <div className="video-options-actions"><Button type="button" variant="outline" size="sm" onClick={() => { lastFrameRate.current = 30; onChange(defaultEncodingOptions); }}><RotateCcw size={14} aria-hidden="true" />{t("Reset options")}</Button></div>
   </fieldset>;
 }

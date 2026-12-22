@@ -2,7 +2,11 @@ use serde::Deserialize;
 use std::{
     ffi::{OsStr, OsString},
     io,
+    path::{Path, PathBuf},
 };
+
+pub(crate) const OUTPUT_EXISTS: &str =
+    "The selected output file already exists. Choose another filename.";
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,9 +62,55 @@ impl OutputNaming {
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum OutputDestination {
+    #[default]
+    Source,
+    Directory {
+        path: PathBuf,
+    },
+    File {
+        path: PathBuf,
+    },
+}
+
+impl OutputDestination {
+    pub(crate) fn validate(&self, format: &str, count: usize) -> io::Result<()> {
+        let message = match self {
+            Self::Source => return Ok(()),
+            Self::Directory { path } if path.is_absolute() && path.is_dir() => return Ok(()),
+            Self::Directory { .. } => "The output folder does not exist.",
+            Self::File { .. } if count != 1 => "Select an output folder for multiple files.",
+            Self::File { path }
+                if path.is_absolute()
+                    && path
+                        .extension()
+                        .and_then(OsStr::to_str)
+                        .is_some_and(|extension| extension.eq_ignore_ascii_case(format)) =>
+            {
+                if path.exists() {
+                    return Err(io::Error::new(io::ErrorKind::AlreadyExists, OUTPUT_EXISTS));
+                }
+                return Ok(());
+            }
+            Self::File { .. } => "The output filename must match the selected format.",
+        };
+        Err(io::Error::new(io::ErrorKind::InvalidInput, message))
+    }
+
+    pub(crate) fn directory(&self, input: &Path) -> io::Result<PathBuf> {
+        match self {
+            Self::Directory { path } => path.canonicalize(),
+            _ => Ok(input.parent().unwrap_or(Path::new(".")).to_path_buf()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct OutputOptions {
     pub naming: OutputNaming,
+    pub destination: OutputDestination,
     pub extra_options: String,
 }
 

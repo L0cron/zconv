@@ -112,6 +112,7 @@ pub fn convert_batch(
         ));
     }
     let total = files.len();
+    output.destination.validate(&files[0].format, total)?;
     let filename = |index: usize| {
         files[index]
             .path

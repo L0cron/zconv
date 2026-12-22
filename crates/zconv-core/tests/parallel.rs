@@ -66,6 +66,60 @@ fn job(path: PathBuf) -> BatchJob {
 }
 
 #[test]
+fn selected_destinations_preserve_existing_files_and_use_the_requested_names() {
+    use zconv_core::output::{OutputDestination, OutputOptions};
+    let fixture = Fixture::new();
+    let input = fixture.video();
+    let folder = fixture.0.join("my output folder");
+    fs::create_dir(&folder).unwrap();
+    let default_name = folder.join("source_converted.mp4");
+    fs::write(&default_name, "existing file").unwrap();
+    let folder_options = OutputOptions {
+        destination: OutputDestination::Directory {
+            path: folder.clone(),
+        },
+        ..Default::default()
+    };
+    let files = [job(input.clone()), job(input.clone())];
+    let convert = |files: &[BatchJob], options: &OutputOptions| {
+        batch::convert_batch(
+            files,
+            &Default::default(),
+            options,
+            2,
+            &Default::default(),
+            |_| {},
+        )
+    };
+    let result = convert(&files, &folder_options).unwrap();
+    assert!(result.error.is_none());
+    assert_eq!(result.outputs.len(), 2);
+    assert!(folder.join("source_converted_1.mp4").is_file());
+    assert!(folder.join("source_converted_2.mp4").is_file());
+    assert_eq!(fs::read_to_string(&default_name).unwrap(), "existing file");
+    assert!(!fixture.0.join("source_converted.mp4").exists());
+
+    let exact = folder.join("мой результат.MP4");
+    let file_options = OutputOptions {
+        destination: OutputDestination::File {
+            path: exact.clone(),
+        },
+        ..Default::default()
+    };
+    assert!(convert(&files, &file_options).is_err());
+    assert!(!exact.exists());
+    let result = convert(&files[..1], &file_options).unwrap();
+    assert!(result.error.is_none());
+    assert_eq!(result.outputs, vec![exact.canonicalize().unwrap()]);
+    let saved = fs::read(&exact).unwrap();
+    assert_eq!(
+        convert(&files[..1], &file_options).unwrap_err().kind(),
+        std::io::ErrorKind::AlreadyExists
+    );
+    assert_eq!(fs::read(&exact).unwrap(), saved);
+}
+
+#[test]
 fn workers_are_bounded_and_results_do_not_overwrite_each_other() {
     let fixture = Fixture::new();
     let input = fixture.video();

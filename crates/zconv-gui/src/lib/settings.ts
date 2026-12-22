@@ -35,6 +35,13 @@ export type AppSettings = {
   extraOptions: string;
   parallelJobs: number;
 };
+export function outputFilename(filename: string, format: string, naming: AppSettings["naming"]): string {
+  const extension = filename.lastIndexOf(".");
+  const stem = extension > 0 ? filename.slice(0, extension) : filename;
+  const name = naming.mode === "prefix" ? naming.text + stem : naming.mode === "suffix" ? stem + naming.text : stem;
+  return `${name}.${format}`;
+}
+
 export const settingsKey = "zconv.settings";
 
 function record(value: unknown): Record<string, unknown> {

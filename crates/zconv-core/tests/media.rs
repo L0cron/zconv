@@ -264,8 +264,9 @@ fn extracting_audio_from_a_silent_video_reports_failure_and_removes_output() {
             "mpeg4",
         ],
     );
-    assert!(convert_to_format(&input, "mp3", |_| {}).is_err());
-    assert!(!fixture.0.join("silent_converted.mp3").exists());
+    let error = convert_to_format(&input, "flac", |_| {}).unwrap_err();
+    assert_eq!(error.to_string(), "The source has no audio track.");
+    assert!(!fixture.0.join("silent_converted.flac").exists());
     assert!(input.is_file());
 }
 

@@ -8,7 +8,7 @@ use conversion::{convert_batch, set_conversion_paused, stop_conversion};
 mod history;
 use history::conversion_history;
 mod media;
-use media::media_dimensions;
+use media::media_info;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
@@ -81,7 +81,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             greet,
             media_thumbnail,
-            media_dimensions,
+            media_info,
             convert_batch,
             conversion_history,
             set_conversion_paused,

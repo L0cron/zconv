@@ -1,15 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
-import { createPreviewCache } from "./preview-cache";
 import type { VideoDimensions } from "./settings";
 
-const nativeDimensions = createPreviewCache<VideoDimensions | null>();
+export type MediaInfo = { dimensions: VideoDimensions | null; hasAudio: boolean | null };
 
-export function readVideoDimensions(source: { path?: string; file?: File }): Promise<VideoDimensions | null> {
+export async function readMediaInfo(source: { path?: string; file?: File }): Promise<MediaInfo | null> {
   if (source.path) {
-    return nativeDimensions.get(source.path, () => invoke<VideoDimensions | null>("media_dimensions", { path: source.path }));
+    return invoke<MediaInfo>("media_info", { path: source.path });
   }
-  if (!source.file || source.file.type.startsWith("audio/")) return Promise.resolve(null);
-  const file = source.file;
+  if (!source.file) return null;
+  if (source.file.type.startsWith("audio/")) return { dimensions: null, hasAudio: true };
+  const dimensions = await readBrowserVideoDimensions(source.file);
+  return { dimensions, hasAudio: null };
+}
+
+function readBrowserVideoDimensions(file: File): Promise<VideoDimensions | null> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const video = document.createElement("video");
