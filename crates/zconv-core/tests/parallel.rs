@@ -282,6 +282,7 @@ fn auto_hardware_retries_on_cpu_when_a_gpu_session_fails() {
         assert!(result.error.is_none());
         let trace = fs::read_to_string(directory.join("attempts")).unwrap();
         assert_eq!(trace, "gpu\ncpu\n");
+        assert!(result.tasks[0].hardware_encoder.is_none());
         let explicit = EncodingOptions {
             hardware: HardwareAcceleration::Nvidia,
             ..auto

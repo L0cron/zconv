@@ -145,6 +145,18 @@ pub fn convert_with_output(
     output_options: &OutputOptions,
     progress: impl FnMut(f64),
 ) -> io::Result<PathBuf> {
+    convert_with_details(input, format, control, options, output_options, progress)
+        .map(|(path, _)| path)
+}
+
+pub(crate) fn convert_with_details(
+    input: &Path,
+    format: &str,
+    control: &ConversionControl,
+    options: &EncodingOptions,
+    output_options: &OutputOptions,
+    progress: impl FnMut(f64),
+) -> io::Result<(PathBuf, Option<&'static str>)> {
     options.validate()?;
     let extra_args = output_options.extra_args()?;
     control.wait_until_running()?;
@@ -182,10 +194,10 @@ pub fn convert_with_output(
             Err(error) => return Err(error),
         }
     };
-    run_conversion(
+    let hardware_encoder = run_conversion(
         &input, &output, format, control, options, extra_args, progress,
     )?;
-    Ok(output)
+    Ok((output, hardware_encoder))
 }
 
 /// Converts to the exact requested path, refusing to overwrite any existing file.
@@ -232,6 +244,7 @@ pub(crate) fn convert_to_path(input: &Path, output: &Path) -> io::Result<()> {
         vec![],
         |_| {},
     )
+    .map(|_| ())
 }
 
 fn run_conversion(
@@ -242,12 +255,12 @@ fn run_conversion(
     options: &EncodingOptions,
     extra_args: Vec<&str>,
     mut progress: impl FnMut(f64),
-) -> io::Result<()> {
-    let mut used_hardware = false;
+) -> io::Result<Option<&'static str>> {
+    let mut hardware_encoder = None;
     let result = (|| {
         control.wait_until_running()?;
         let hardware = crate::hardware::resolve(options.hardware, format, control)?;
-        used_hardware = hardware.is_some();
+        hardware_encoder = hardware.as_ref().map(|encoder| encoder.encoder);
         let mut command = Command::new("ffmpeg");
         if let Some(threads) = options.threads {
             command.args([
@@ -304,6 +317,15 @@ fn run_conversion(
                 }
             }
         });
+        let mut video_encoded = false;
+        let mut report = |line: &str| {
+            if let Some(frame) = line.strip_prefix("frame=") {
+                video_encoded |= frame.trim().parse::<u64>().is_ok_and(|count| count > 0);
+            }
+            if let Some(seconds) = progress_seconds(line) {
+                progress(seconds);
+            }
+        };
         let mut failure = None;
         let mut paused = false;
         let status = loop {
@@ -342,11 +364,7 @@ fn run_conversion(
                 continue;
             }
             match receiver.recv_timeout(Duration::from_millis(50)) {
-                Ok(Ok(line)) => {
-                    if let Some(seconds) = progress_seconds(&line) {
-                        progress(seconds);
-                    }
-                }
+                Ok(Ok(line)) => report(&line),
                 Ok(Err(error)) => {
                     failure = Some(error);
                     let _ = child.kill();
@@ -363,11 +381,7 @@ fn run_conversion(
         if failure.is_none() {
             for line in &receiver {
                 match line {
-                    Ok(line) => {
-                        if let Some(seconds) = progress_seconds(&line) {
-                            progress(seconds);
-                        }
-                    }
+                    Ok(line) => report(&line),
                     Err(error) => {
                         failure = Some(error);
                         break;
@@ -388,11 +402,14 @@ fn run_conversion(
                 diagnostic.trim().to_owned()
             }));
         }
+        if !video_encoded {
+            hardware_encoder = None;
+        }
         Ok(())
     })();
     if let Err(error) = result {
         let _ = fs::remove_file(output);
-        if used_hardware
+        if hardware_encoder.is_some()
             && options.hardware == crate::hardware::HardwareAcceleration::Auto
             && !control.is_stopped()
         {
@@ -411,7 +428,7 @@ fn run_conversion(
         }
         return Err(error);
     }
-    Ok(())
+    Ok(hardware_encoder)
 }
 
 fn progress_seconds(line: &str) -> Option<f64> {

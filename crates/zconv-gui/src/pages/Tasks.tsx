@@ -1,3 +1,5 @@
+import { isTauri } from "@tauri-apps/api/core";
+import ConversionHistory from "../components/ConversionHistory";
 import { NavLink } from "react-router";
 import { CircleAlert, CircleCheck, CirclePause, CircleStop, Clock, ListTodo } from "lucide-react";
 import FilePreview from "../components/FilePreview";
@@ -23,5 +25,6 @@ export default function Tasks() {
         <span className="queue-state-text">{label}</span><span className="queue-status" data-status={state} role="img" aria-label={label} title={label}>{state === "Converting" || state === "Preparing" ? <RadialProgress value={fraction} spinning /> : <Icon size={20} aria-hidden="true" />}</span>
       </li>;
     })}</ul> : <div className="queue-empty"><ListTodo size={30} /><p>{t("No files in the queue.")}</p><NavLink to="/">{t("Add files to get started")}</NavLink></div>}
+    {isTauri() && <ConversionHistory running={running} />}
   </section>;
 }

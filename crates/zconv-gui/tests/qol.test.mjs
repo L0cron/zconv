@@ -30,10 +30,10 @@ test("translations keep the same interpolation placeholders", () => {
 
 test("older settings gain safe performance defaults", () => {
   const old = normalizeSettings({ defaultEncoding: { preset: "slow" } });
-  assert.equal(old.parallelJobs, 2); assert.equal(old.hardware, "software");
+  assert.equal(old.parallelJobs, 2); assert.equal(old.gpuAcceleration, false);
   for (const parallelJobs of [0, 9, -1, 1.5, "4"]) assert.equal(normalizeSettings({ parallelJobs }).parallelJobs, 2);
-  assert.equal(normalizeSettings({ parallelJobs: 8, defaultEncoding: { hardware: "nvidia" } }).hardware, "nvidia");
-  assert.equal(normalizeSettings({ defaultEncoding: { hardware: { invalid: true } } }).hardware, "software");
+  assert.equal(normalizeSettings({ parallelJobs: 8, defaultEncoding: { hardware: "nvidia" } }).gpuAcceleration, true);
+  assert.equal(normalizeSettings({ defaultEncoding: { hardware: { invalid: true } } }).gpuAcceleration, false);
 });
 
 test("preview loads are deduplicated and bounded", async () => {

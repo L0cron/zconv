@@ -1,5 +1,9 @@
-use std::sync::{Condvar, Mutex};
-use tauri::ipc::Channel;
+use serde::{Deserialize, Serialize};
+use std::{
+    path::PathBuf,
+    sync::{Condvar, Mutex},
+};
+use tauri::{AppHandle, ipc::Channel};
 use zconv_core::{
     batch::{self, BatchJob as ConversionInput, BatchProgress as ConversionProgress, BatchResult},
     control::ConversionControl,
@@ -110,15 +114,58 @@ fn configure_global_options(
     Ok(())
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DesktopEncodingOptions {
+    #[serde(flatten)]
+    encoding: GlobalEncodingOptions,
+    record_history: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopBatchResult {
+    #[serde(flatten)]
+    batch: BatchResult,
+    history_error: Option<String>,
+}
+
 #[tauri::command]
 pub async fn convert_batch(
+    app: AppHandle,
+    files: Vec<ConversionInput>,
+    options: Option<EncodingOptions>,
+    output_options: Option<OutputOptions>,
+    parallel_jobs: Option<usize>,
+    global_options: Option<DesktopEncodingOptions>,
+    on_progress: Channel<ConversionProgress>,
+) -> Result<DesktopBatchResult, String> {
+    let history_path = global_options
+        .as_ref()
+        .filter(|options| options.record_history)
+        .map(|_| crate::history::path(&app))
+        .transpose();
+    run_batch(
+        files,
+        options,
+        output_options,
+        parallel_jobs,
+        global_options.map(|options| options.encoding),
+        on_progress,
+        history_path,
+    )
+    .await
+}
+
+async fn run_batch(
     mut files: Vec<ConversionInput>,
     options: Option<EncodingOptions>,
     output_options: Option<OutputOptions>,
     parallel_jobs: Option<usize>,
     global_options: Option<GlobalEncodingOptions>,
     on_progress: Channel<ConversionProgress>,
-) -> Result<BatchResult, String> {
+    history_path: Result<Option<PathBuf>, String>,
+) -> Result<DesktopBatchResult, String> {
     let mut defaults = options.unwrap_or_default();
     let global = global_options.unwrap_or(GlobalEncodingOptions {
         hardware: defaults.hardware,
@@ -129,7 +176,7 @@ pub async fn convert_batch(
     let generation = SESSION.lock().unwrap().generation;
     tauri::async_runtime::spawn_blocking(move || {
         let (control, _guard) = register_batch(generation)?;
-        batch::convert_batch(
+        let batch = batch::convert_batch(
             &files,
             &defaults,
             &output_options.unwrap_or_default(),
@@ -139,7 +186,19 @@ pub async fn convert_batch(
                 let _ = on_progress.send(event);
             },
         )
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+        let history_error = history_path
+            .and_then(|path| match path {
+                Some(path) => {
+                    crate::history::save(&path, &files, &batch).map_err(|error| error.to_string())
+                }
+                None => Ok(()),
+            })
+            .err();
+        Ok(DesktopBatchResult {
+            batch,
+            history_error,
+        })
     })
     .await
     .map_err(|error| error.to_string())?
@@ -148,7 +207,6 @@ pub async fn convert_batch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     static SESSION_TEST: Mutex<()> = Mutex::new(());
 
     #[test]
@@ -223,19 +281,56 @@ mod tests {
                 options: None,
             })
             .collect();
-        let result = tauri::async_runtime::block_on(convert_batch(
+        let requested: DesktopEncodingOptions = serde_json::from_value(serde_json::json!({
+            "hardware": "software", "threads": 2, "recordHistory": true
+        }))
+        .unwrap();
+        assert!(requested.record_history);
+        assert_eq!(requested.encoding.threads, Some(2));
+        let history_path = directory.join("logs/conversions.jsonl");
+        let desktop = tauri::async_runtime::block_on(run_batch(
             files,
             None,
             None,
             None,
-            None,
+            Some(requested.encoding),
             Channel::new(|_| Ok(())),
+            Ok(Some(history_path.clone())),
         ))
         .unwrap();
+        assert!(desktop.history_error.is_none());
+        let serialized = fs::read_to_string(&history_path).unwrap();
+        assert!(!serialized.contains(directory.to_str().unwrap()));
+        assert!(!serialized.contains("not media"));
+        let mut entries = serialized
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap());
+        let completed = entries.next().unwrap();
+        assert_eq!(completed["format"], "mp3");
+        assert_eq!(completed["status"], "completed");
+        assert_eq!(completed["input"]["name"], "sample.wav");
+        assert_eq!(
+            completed["input"]["sizeBytes"],
+            fs::metadata(&input).unwrap().len()
+        );
+        assert_eq!(
+            completed["input"]["info"]["streams"][0]["codec"],
+            "pcm_s16le"
+        );
+        assert_eq!(completed["output"]["name"], "sample_converted.mp3");
+        assert_eq!(completed["output"]["info"]["streams"][0]["codec"], "mp3");
+        assert!(completed["elapsedMs"].is_number());
+        assert!(completed["hardwareEncoder"].is_null());
+        let failed = entries.next().unwrap();
+        assert_eq!(failed["status"], "failed");
+        assert!(failed["output"].is_null());
+        assert!(entries.next().is_none());
+        let result = desktop.batch;
         assert!(!result.stopped);
         assert!(result.error.unwrap().contains("broken.wav"));
         assert_eq!(result.outputs, vec![directory.join("sample_converted.mp3")]);
         assert!(result.outputs[0].is_file());
+        assert_eq!(crate::history::recent(&history_path).unwrap().len(), 2);
         assert!(!directory.join("broken_converted.mp3").exists());
 
         // A validation error in the second file must not mark the first as completed.
@@ -265,9 +360,17 @@ mod tests {
                 options: None,
             })
             .collect();
-        let result =
-            tauri::async_runtime::block_on(convert_batch(files, None, None, None, None, channel))
-                .unwrap();
+        let result = tauri::async_runtime::block_on(run_batch(
+            files,
+            None,
+            None,
+            None,
+            None,
+            channel,
+            Ok(None),
+        ))
+        .unwrap()
+        .batch;
         assert!(result.outputs.is_empty());
         assert!(result.error.unwrap().contains("missing.wav"));
         assert_eq!(current.load(std::sync::atomic::Ordering::Relaxed), 2);

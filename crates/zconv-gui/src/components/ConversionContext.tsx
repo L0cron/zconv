@@ -3,7 +3,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useNavigate } from "react-router";
 import { Upload } from "lucide-react";
-import { loadSettings, settingsKey, buildEncodingOptions, buildGlobalOptions, resolveEncodingOptions, type AppSettings, type EncodingOptions, type HardwareAcceleration, type VideoDimensions } from "../lib/settings";
+import { loadSettings, settingsKey, buildEncodingOptions, buildGlobalOptions, resolveEncodingOptions, type AppSettings, type EncodingOptions, type VideoDimensions } from "../lib/settings";
 import { readVideoDimensions } from "../lib/media-dimensions";
 import { createPreviewCache } from "../lib/preview-cache";
 
@@ -25,14 +25,15 @@ export type BatchProgress = {
   etaSeconds: number | null;
   tasks?: { status: "queued" | "preparing" | "running" | "completed" | "failed" | "stopped"; progress: number | null; output: string | null; error: string | null }[];
 };
-export type HardwareStatus = { id: HardwareAcceleration; name: string; available: boolean; reason: string | null };
+export type HardwareStatus = { name: string; encoder: string; formats: string[]; available: boolean; reason: string | null };
 type ConversionState = {
   hardwareStatus: HardwareStatus[];
   hardwareChecking: boolean;
   hardwareError: string;
   refreshHardware: () => Promise<void>;
   settings: AppSettings;
-  saveSettings: (next: AppSettings) => Promise<void>;
+  updateSettings: (patch: Partial<AppSettings>) => void;
+  historyError: string;
   encodingOptions: EncodingOptions;
   setEncodingOptions: Dispatch<SetStateAction<EncodingOptions>>;
   running: boolean;
@@ -64,6 +65,8 @@ const ConversionContext = createContext<ConversionState | null>(null);
 export function ConversionProvider({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const [settings, setSettings] = useState(loadSettings);
+  const settingsRef = useRef(settings);
+  const [historyError, setHistoryError] = useState("");
   const [hardwareStatus, setHardwareStatus] = useState<HardwareStatus[]>([]);
   const hardwareRequest = useRef(false);
   const [hardwareChecking, setHardwareChecking] = useState(false);
@@ -114,13 +117,14 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
     catch (reason) { setHardwareError(String(reason)); }
     finally { hardwareRequest.current = false; setHardwareChecking(false); }
   }
-  useEffect(() => { void refreshHardware(); }, []);
+  useEffect(() => {
+    if (settings.gpuAcceleration) void refreshHardware();
+  }, [settings.gpuAcceleration]);
 
-  async function saveSettings(next: AppSettings) {
-    if (isTauri()) {
-      await invoke("validate_output_options", { options: { naming: next.naming, extraOptions: next.extraOptions }, encodingOptions: buildEncodingOptions(next.defaultEncoding), globalOptions: buildGlobalOptions(next), parallelJobs: next.parallelJobs });
-    }
+  function updateSettings(patch: Partial<AppSettings>) {
+    const next = { ...settingsRef.current, ...patch };
     localStorage.setItem(settingsKey, JSON.stringify(next));
+    settingsRef.current = next;
     setSettings(next);
   }
 
@@ -153,6 +157,7 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
   async function startConversion() {
     if (runningRef.current || !selected.length || waitingForDimensions) return;
     setConversionError("");
+    setHistoryError("");
     if (!isTauri() || selected.some(file => !file.path)) {
       setConversionError("Open files in the desktop app to convert them.");
       return;
@@ -169,7 +174,7 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
     const channel = new Channel<BatchProgress>();
     channel.onmessage = event => { if (runningRef.current) setProgress(event); };
     try {
-      const result = await invoke<{ outputs: string[]; stopped: boolean; error: string | null; tasks: NonNullable<BatchProgress["tasks"]> }>("convert_batch", {
+      const result = await invoke<{ outputs: string[]; stopped: boolean; error: string | null; historyError: string | null; tasks: NonNullable<BatchProgress["tasks"]> }>("convert_batch", {
         files: selected.map(file => ({
           path: file.path,
           format: file.format,
@@ -177,13 +182,14 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
         })),
         outputOptions: { naming: settings.naming, extraOptions: settings.extraOptions },
         parallelJobs: settings.parallelJobs,
-        globalOptions: buildGlobalOptions(settings),
+        globalOptions: { ...buildGlobalOptions(settings), recordHistory: settings.recordHistory },
         onProgress: channel,
       });
       setOutputs(result.outputs);
       if (result.tasks) setProgress(current => current ? { ...current, tasks: result.tasks, completed: result.outputs.length } : current);
       setStopped(result.stopped);
       setConversionError(result.error ?? "");
+      setHistoryError(result.historyError ?? "");
     } catch (reason) {
       setConversionError(String(reason));
     } finally {
@@ -277,7 +283,7 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
   }, [addPaths, t]);
 
   const queueState = useMemo(() => ({ files, setFiles, format, setFormat, addFiles, addPaths, running, encodingOptions, setEncodingOptions }), [files, format, addFiles, addPaths, running, encodingOptions]);
-  return <QueueContext.Provider value={queueState}><ConversionContext.Provider value={{ hardwareStatus, hardwareChecking, hardwareError, refreshHardware, settings, saveSettings, encodingOptions, setEncodingOptions, batchFiles, paused, stopped, stopping, controlBusy, controlError, togglePause, stopConversion, running, progress, conversionError, outputs, waitingForDimensions, startConversion, files, setFiles, format, setFormat, addFiles, addPaths }}>
+  return <QueueContext.Provider value={queueState}><ConversionContext.Provider value={{ hardwareStatus, hardwareChecking, hardwareError, refreshHardware, settings, updateSettings, historyError, encodingOptions, setEncodingOptions, batchFiles, paused, stopped, stopping, controlBusy, controlError, togglePause, stopConversion, running, progress, conversionError, outputs, waitingForDimensions, startConversion, files, setFiles, format, setFormat, addFiles, addPaths }}>
     {children}
     {dragging && <div className="app-drop-overlay" aria-live="polite"><Upload size={56} strokeWidth={1.4} /><span>{t("Drop files anywhere")}</span></div>}
     {dropError && <div className="drop-error" role="alert">{t(dropError)}</div>}

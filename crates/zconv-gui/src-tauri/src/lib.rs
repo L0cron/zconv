@@ -5,6 +5,8 @@ use desktop::{hide_to_tray, quit_app, set_app_language};
 use tauri::Manager;
 mod conversion;
 use conversion::{convert_batch, set_conversion_paused, stop_conversion};
+mod history;
+use history::conversion_history;
 mod media;
 use media::media_dimensions;
 
@@ -81,6 +83,7 @@ pub fn run() {
             media_thumbnail,
             media_dimensions,
             convert_batch,
+            conversion_history,
             set_conversion_paused,
             stop_conversion,
             set_app_language,

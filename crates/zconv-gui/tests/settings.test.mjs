@@ -17,7 +17,7 @@ test("invalid stored values fall back to usable settings", () => {
     assert.deepEqual(normalizeSettings(value), {
       naming: { mode: "suffix", text: "_converted" },
       defaultEncoding: defaultEncodingOptions,
-      hardware: "software", threads: null, audioBitrate: null,
+      gpuAcceleration: false, recordHistory: false, threads: null, audioBitrate: null,
       extraOptions: "",
       parallelJobs: 2,
     });
@@ -28,7 +28,7 @@ test("valid saved choices survive loading", () => {
   const settings = {
     naming: { mode: "prefix", text: "ready_" },
     defaultEncoding: { resolution: "720p", frameRate: 30 },
-    hardware: "auto", threads: 4, audioBitrate: 192,
+    gpuAcceleration: true, recordHistory: true, threads: 4, audioBitrate: 192,
     extraOptions: "-g 120\n-metadata title=Sample video",
     parallelJobs: 4,
   };
@@ -57,15 +57,25 @@ test("unreadable storage and malformed JSON do not prevent startup", () => {
 test("legacy encoding preferences migrate into global settings and resolution", () => {
   const migrated = normalizeSettings({ defaultEncoding: { preset: "slow", quality: "high", maxHeight: 720, frameRate: 25, hardware: "nvidia", threads: 8, audioBitrate: 160 } });
   assert.deepEqual(migrated.defaultEncoding, { resolution: "720p", frameRate: 25 });
-  assert.equal(migrated.hardware, "nvidia"); assert.equal(migrated.threads, 8); assert.equal(migrated.audioBitrate, 160);
+  assert.equal(migrated.gpuAcceleration, true); assert.equal(migrated.threads, 8); assert.equal(migrated.audioBitrate, 160);
   assert.deepEqual(buildEncodingOptions(migrated.defaultEncoding), { maxWidth: 1280, maxHeight: 720, frameRate: 25 });
+});
+
+test("GPU and history switches persist independently of old accelerator choices", () => {
+  const enabled = normalizeSettings({ hardware: "software", gpuAcceleration: true, recordHistory: true });
+  assert.equal(enabled.gpuAcceleration, true);
+  assert.equal(enabled.recordHistory, true);
+  const disabled = normalizeSettings({ hardware: "nvidia", gpuAcceleration: false, recordHistory: "true" });
+  assert.equal(disabled.gpuAcceleration, false);
+  assert.equal(disabled.recordHistory, false);
+  assert.equal(buildGlobalOptions(disabled).hardware, "software");
 });
 
 test("per-file requests contain only resolution and FPS; global choices stay separate", () => {
   const video = { resolution: "1080p", frameRate: null, hardware: "apple", threads: 1, preset: "slow" };
   assert.deepEqual(buildEncodingOptions(video), { maxWidth: 1920, maxHeight: 1080, frameRate: null });
   const settings = normalizeSettings({ hardware: "intel", threads: 4, defaultEncoding: video });
-  assert.deepEqual(buildGlobalOptions(settings), { hardware: "intel", threads: 4, audioBitrate: null });
+  assert.deepEqual(buildGlobalOptions(settings), { hardware: "auto", threads: 4, audioBitrate: null });
   assert.deepEqual(buildEncodingOptions(defaultEncodingOptions), { maxWidth: null, maxHeight: null, frameRate: null });
 });
 

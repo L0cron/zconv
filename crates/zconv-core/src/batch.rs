@@ -1,6 +1,6 @@
 use crate::{
     control::ConversionControl,
-    conversion::{OUTPUT_FORMATS, convert_with_output, duration_controlled},
+    conversion::{OUTPUT_FORMATS, convert_with_details, duration_controlled},
     encoding::EncodingOptions,
     output::OutputOptions,
 };
@@ -42,6 +42,8 @@ pub struct TaskProgress {
     pub progress: Option<f64>,
     pub output: Option<PathBuf>,
     pub error: Option<String>,
+    pub hardware_encoder: Option<&'static str>,
+    pub elapsed_ms: Option<u64>,
 }
 
 #[derive(Clone, Serialize)]
@@ -131,7 +133,9 @@ pub fn convert_batch(
                 status: TaskStatus::Queued,
                 progress: None,
                 output: None,
-                error: None
+                error: None,
+                hardware_encoder: None,
+                elapsed_ms: None,
             };
             total
         ],
@@ -242,6 +246,8 @@ pub fn convert_batch(
                         progress: None,
                         output: None,
                         error: None,
+                        hardware_encoder: None,
+                        elapsed_ms: None,
                     };
                     emit(index, task.clone(), true);
                     let duration = duration_controlled(&file.path, control).ok().flatten();
@@ -257,7 +263,8 @@ pub fn convert_batch(
                     if options.threads.is_none() {
                         options.threads = Some(cpu_threads);
                     }
-                    let result = convert_with_output(
+                    let started = control.active_time();
+                    let result = convert_with_details(
                         &file.path,
                         &file.format,
                         control,
@@ -273,8 +280,11 @@ pub fn convert_batch(
                             emit(index, task.clone(), false);
                         },
                     );
+                    task.elapsed_ms =
+                        Some(control.active_time().saturating_sub(started).as_millis() as u64);
                     match result {
-                        Ok(output) => {
+                        Ok((output, hardware_encoder)) => {
+                            task.hardware_encoder = hardware_encoder;
                             task.status = TaskStatus::Completed;
                             task.progress = Some(1.0);
                             task.output = Some(output);

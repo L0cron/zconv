@@ -8,7 +8,6 @@ export const resolutionProfiles = [
   { id: "2160p", width: 3840, height: 2160, label: "3840 × 2160 · 4K" },
 ] as const;
 export type Resolution = typeof resolutionProfiles[number]["id"];
-export type HardwareAcceleration = "software" | "auto" | "nvidia" | "intel" | "amd" | "vaapi" | "apple";
 export type EncodingOptions = { resolution: Resolution; frameRate: number | null };
 export type VideoDimensions = { width: number; height: number };
 export const defaultEncodingOptions: EncodingOptions = { resolution: "original", frameRate: null };
@@ -29,7 +28,8 @@ export function resolveEncodingOptions(options: EncodingOptions, source: VideoDi
 export type AppSettings = {
   naming: { mode: "suffix" | "prefix" | "original"; text: string };
   defaultEncoding: EncodingOptions;
-  hardware: HardwareAcceleration;
+  gpuAcceleration: boolean;
+  recordHistory: boolean;
   threads: number | null;
   audioBitrate: number | null;
   extraOptions: string;
@@ -44,6 +44,10 @@ function integer(value: unknown, min: number, max: number): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max ? value : null;
 }
 
+export function isValidNamingText(text: string): boolean {
+  return Boolean(text.trim()) && !/[\p{Cc}/\\:*?"<>|]/u.test(text);
+}
+
 export function normalizeSettings(value: unknown): AppSettings {
   const stored = record(value);
   const naming = record(stored.naming);
@@ -54,10 +58,12 @@ export function normalizeSettings(value: unknown): AppSettings {
   return {
     naming: {
       mode: naming.mode === "prefix" || naming.mode === "original" ? naming.mode : "suffix",
-      text: typeof naming.text === "string" && naming.text.trim() && !/[\p{Cc}/\\:*?"<>|]/u.test(naming.text) ? naming.text : "_converted",
+      text: typeof naming.text === "string" && isValidNamingText(naming.text) ? naming.text : "_converted",
     },
     defaultEncoding: { resolution, frameRate: integer(options.frameRate, 1, 240) },
-    hardware: ["auto", "nvidia", "intel", "amd", "vaapi", "apple"].includes(String(hardware)) ? hardware as HardwareAcceleration : "software",
+    gpuAcceleration: typeof stored.gpuAcceleration === "boolean" ? stored.gpuAcceleration :
+      ["auto", "nvidia", "intel", "amd", "vaapi", "apple", "v4l2"].includes(String(hardware)),
+    recordHistory: stored.recordHistory === true,
     threads: integer(stored.threads ?? options.threads, 1, 64),
     audioBitrate: integer(stored.audioBitrate ?? options.audioBitrate, 32, 512),
     extraOptions: typeof stored.extraOptions === "string" ? stored.extraOptions : "",
@@ -70,7 +76,7 @@ export function buildEncodingOptions(options: EncodingOptions) {
   return { maxWidth: profile.width, maxHeight: profile.height, frameRate: options.frameRate };
 }
 export function buildGlobalOptions(settings: AppSettings) {
-  return { hardware: settings.hardware, threads: settings.threads, audioBitrate: settings.audioBitrate };
+  return { hardware: settings.gpuAcceleration ? "auto" : "software", threads: settings.threads, audioBitrate: settings.audioBitrate };
 }
 export function loadSettings(): AppSettings {
   try { return normalizeSettings(JSON.parse(localStorage.getItem(settingsKey) ?? "null")); }

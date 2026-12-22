@@ -17,6 +17,7 @@ pub enum HardwareAcceleration {
     Amd,
     Vaapi,
     Apple,
+    V4l2,
 }
 
 impl HardwareAcceleration {
@@ -27,6 +28,7 @@ impl HardwareAcceleration {
             Self::Amd => "h264_amf",
             Self::Vaapi => "h264_vaapi",
             Self::Apple => "h264_videotoolbox",
+            Self::V4l2 => "mpeg4_v4l2m2m",
             _ => "libx264",
         }
     }
@@ -37,6 +39,7 @@ impl HardwareAcceleration {
             Self::Amd => "AMD AMF",
             Self::Vaapi => "VAAPI (Intel / AMD)",
             Self::Apple => "Apple VideoToolbox",
+            Self::V4l2 => "V4L2 M2M",
             Self::Software => "CPU",
             Self::Auto => "Auto",
         }
@@ -47,6 +50,8 @@ impl HardwareAcceleration {
 pub struct HardwareStatus {
     pub id: HardwareAcceleration,
     pub name: &'static str,
+    pub encoder: &'static str,
+    pub formats: &'static [&'static str],
     pub available: bool,
     pub reason: Option<String>,
     #[serde(skip)]
@@ -55,10 +60,30 @@ pub struct HardwareStatus {
 
 #[derive(Clone, Debug)]
 pub(crate) struct HardwareEncoder {
-    pub kind: HardwareAcceleration,
-    pub device: Option<PathBuf>,
+    kind: HardwareAcceleration,
+    pub encoder: &'static str,
+    device: Option<PathBuf>,
 }
 static CACHE: Mutex<Option<Vec<HardwareStatus>>> = Mutex::new(None);
+
+const H264_FORMATS: &[&str] = &["mp4", "mkv", "mov"];
+const WEBM_FORMATS: &[&str] = &["webm"];
+const AVI_FORMATS: &[&str] = &["avi"];
+
+const ENCODERS: &[(HardwareAcceleration, &str, &[&str])] = &[
+    (HardwareAcceleration::Nvidia, "h264_nvenc", H264_FORMATS),
+    (HardwareAcceleration::Intel, "h264_qsv", H264_FORMATS),
+    (HardwareAcceleration::Amd, "h264_amf", H264_FORMATS),
+    (HardwareAcceleration::Vaapi, "h264_vaapi", H264_FORMATS),
+    (
+        HardwareAcceleration::Apple,
+        "h264_videotoolbox",
+        H264_FORMATS,
+    ),
+    (HardwareAcceleration::Intel, "vp9_qsv", WEBM_FORMATS),
+    (HardwareAcceleration::Vaapi, "vp9_vaapi", WEBM_FORMATS),
+    (HardwareAcceleration::V4l2, "mpeg4_v4l2m2m", AVI_FORMATS),
+];
 
 impl HardwareEncoder {
     pub fn input_args(&self, command: &mut Command) {
@@ -67,10 +92,10 @@ impl HardwareEncoder {
         }
     }
     pub fn filter(&self) -> &'static str {
-        if self.kind == HardwareAcceleration::Vaapi {
-            "format=nv12,hwupload"
-        } else {
-            "format=nv12"
+        match self.kind {
+            HardwareAcceleration::Vaapi => "format=nv12,hwupload",
+            HardwareAcceleration::V4l2 => "format=yuv420p",
+            _ => "format=nv12",
         }
     }
     pub fn output_args(&self, command: &mut Command, options: &EncodingOptions) {
@@ -79,7 +104,19 @@ impl HardwareEncoder {
             Quality::Standard => "23",
             Quality::High => "18",
         };
-        command.args(["-c:v", self.kind.encoder()]);
+        command.args(["-c:v", self.encoder]);
+        if self.encoder.starts_with("vp9_") || self.kind == HardwareAcceleration::V4l2 {
+            if self.kind != HardwareAcceleration::V4l2 {
+                command.args(["-low_power", "1"]);
+            }
+            let bitrate = match options.quality {
+                Quality::Compact => "1M",
+                Quality::Standard => "3M",
+                Quality::High => "6M",
+            };
+            command.args(["-b:v", bitrate]);
+            return;
+        }
         match self.kind {
             HardwareAcceleration::Nvidia => {
                 let preset = match options.preset {
@@ -151,24 +188,20 @@ pub fn detect_hardware(
     }
     let encoders = String::from_utf8_lossy(&encoders.stdout);
     let mut statuses = Vec::new();
-    for kind in [
-        HardwareAcceleration::Nvidia,
-        HardwareAcceleration::Intel,
-        HardwareAcceleration::Amd,
-        HardwareAcceleration::Vaapi,
-        HardwareAcceleration::Apple,
-    ] {
+    for &(kind, encoder, formats) in ENCODERS {
         control.wait_until_running()?;
         let mut status = HardwareStatus {
             id: kind,
             name: kind.name(),
+            encoder,
+            formats,
             available: false,
             reason: None,
             device: None,
         };
         if !encoders
             .lines()
-            .any(|line| line.split_whitespace().nth(1) == Some(kind.encoder()))
+            .any(|line| line.split_whitespace().nth(1) == Some(encoder))
         {
             status.reason = Some("Encoder is not included in this FFmpeg build".to_owned());
             statuses.push(status);
@@ -193,6 +226,7 @@ pub fn detect_hardware(
         for device in devices {
             let hardware = HardwareEncoder {
                 kind,
+                encoder,
                 device: device.clone(),
             };
             let mut command = Command::new("ffmpeg");
@@ -202,12 +236,21 @@ pub fn detect_hardware(
                 "-f",
                 "lavfi",
                 "-i",
-                "color=c=black:s=256x256:r=1:d=1",
+                "color=c=black:s=320x240:r=30",
                 "-vf",
                 hardware.filter(),
             ]);
             hardware.output_args(&mut command, &EncodingOptions::default());
-            command.args(["-frames:v", "1", "-an", "-f", "null", "-"]);
+            command.args([
+                "-frames:v",
+                "1",
+                "-an",
+                "-abort_on",
+                "empty_output",
+                "-f",
+                "null",
+                "-",
+            ]);
             match capture(command, control, Duration::from_secs(3), 16384) {
                 Ok(output) if output.status.success() => {
                     status.available = true;
@@ -240,16 +283,31 @@ pub(crate) fn resolve(
     format: &str,
     control: &ConversionControl,
 ) -> io::Result<Option<HardwareEncoder>> {
-    if kind == HardwareAcceleration::Software || !matches!(format, "mp4" | "mkv" | "mov") {
+    let matches = |device, formats: &[&str]| {
+        formats.contains(&format) && (kind == HardwareAcceleration::Auto || device == kind)
+    };
+    if !ENCODERS
+        .iter()
+        .any(|&(device, _, formats)| matches(device, formats))
+    {
         return Ok(None);
     }
-    let statuses = detect_hardware(control, false)?;
-    let found = statuses.iter().find(|status| {
-        status.available && (kind == HardwareAcceleration::Auto || status.id == kind)
-    });
+    let statuses = match detect_hardware(control, false) {
+        Ok(statuses) => statuses,
+        Err(error)
+            if kind == HardwareAcceleration::Auto && error.kind() != io::ErrorKind::Interrupted =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
+    let found = statuses
+        .iter()
+        .find(|status| status.available && matches(status.id, status.formats));
     match found {
         Some(status) => Ok(Some(HardwareEncoder {
             kind: status.id,
+            encoder: status.encoder,
             device: status.device.clone(),
         })),
         None if kind == HardwareAcceleration::Auto => Ok(None),
@@ -273,7 +331,11 @@ mod tests {
             (HardwareAcceleration::Vaapi, "-qp"),
             (HardwareAcceleration::Apple, "-b:v"),
         ] {
-            let encoder = HardwareEncoder { kind, device: None };
+            let encoder = HardwareEncoder {
+                kind,
+                encoder: kind.encoder(),
+                device: None,
+            };
             let mut command = Command::new("ffmpeg");
             let options = EncodingOptions {
                 hardware: kind,
@@ -296,7 +358,47 @@ mod tests {
     }
 
     #[test]
-    fn audio_and_webm_do_not_probe_h264_hardware() {
+    fn hardware_webm_and_avi_keep_their_output_codecs() {
+        for (kind, encoder, format, pixel_filter) in [
+            (
+                HardwareAcceleration::Intel,
+                "vp9_qsv",
+                "webm",
+                "format=nv12",
+            ),
+            (HardwareAcceleration::Vaapi, "vp9_vaapi", "webm", "hwupload"),
+            (
+                HardwareAcceleration::V4l2,
+                "mpeg4_v4l2m2m",
+                "avi",
+                "format=yuv420p",
+            ),
+        ] {
+            let hardware = HardwareEncoder {
+                kind,
+                encoder,
+                device: None,
+            };
+            let mut command = Command::new("ffmpeg");
+            EncodingOptions::default().apply(&mut command, format, Some(&hardware));
+            let args: Vec<_> = command
+                .get_args()
+                .map(|arg| arg.to_string_lossy())
+                .collect();
+            assert!(args.windows(2).any(|args| args == ["-c:v", encoder]));
+            assert!(args.windows(2).any(|args| args == ["-b:v", "3M"]));
+            assert!(args.iter().any(|arg| arg.contains(pixel_filter)));
+            if format == "webm" {
+                assert!(args.windows(2).any(|args| args == ["-c:a", "libopus"]));
+                assert!(!args.iter().any(|arg| arg == "-deadline"));
+            } else {
+                assert!(!args.iter().any(|arg| arg == "-q:v"));
+            }
+        }
+    }
+
+    #[test]
+    fn formats_skip_hardware_backends_that_cannot_encode_them() {
         let control = ConversionControl::default();
         control.stop();
         for format in ["webm", "avi", "mp3", "wav", "flac", "ogg", "aac"] {

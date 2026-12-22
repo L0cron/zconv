@@ -18,7 +18,7 @@ function timeLeft(seconds: number | null, calculating: string) {
 export default function ConversionFooter() {
   const { t } = useI18n();
   const [folderError, setFolderError] = useState("");
-  const { files, running, paused, stopped, stopping, progress, outputs, conversionError, controlError, controlBusy, waitingForDimensions, startConversion, togglePause, stopConversion } = useConversion();
+  const { files, running, paused, stopped, stopping, progress, outputs, conversionError, historyError, controlError, controlBusy, waitingForDimensions, startConversion, togglePause, stopConversion } = useConversion();
   const readyCount = files.filter(file => file.format).length;
   const selectionNote = waitingForDimensions ? t("Reading video dimensions…")
     : readyCount === 0 ? t("Choose an output format to convert.")
@@ -36,6 +36,7 @@ export default function ConversionFooter() {
   }
   return <div className="conversion-footer">
     {conversionError && <p className="conversion-error" role="alert">{t("Conversion error")}: {t(conversionError)}</p>}
+    {historyError && <p className="conversion-error" role="alert">{t("Could not save the conversion history")}: {historyError}</p>}
     {controlError && <p className="conversion-error" role="alert">{t("Control error")}: {controlError}</p>}
     {progress && <section className={`conversion-status${paused || stopped ? " is-paused" : ""}`} aria-label={t("Conversion progress")}>
       <div className="progress-heading">

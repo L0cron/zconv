@@ -74,6 +74,9 @@ impl EncodingOptions {
             // while retaining attached_pic makes MP4/MOV reject the output.
             command.args(["-map", "0:V:0?", "-map", "0:a:0?"]);
             match format {
+                "webm" if hardware.is_some() => {
+                    command.args(["-c:a", "libopus"]);
+                }
                 "webm" => {
                     let (deadline, speed) = match self.preset {
                         SpeedPreset::Fast => ("realtime", "6"),
@@ -103,9 +106,7 @@ impl EncodingOptions {
                     ]);
                 }
                 "mp4" | "mkv" | "mov" => {
-                    if let Some(hardware) = hardware {
-                        hardware.output_args(command, self);
-                    } else {
+                    if hardware.is_none() {
                         let preset = match self.preset {
                             SpeedPreset::Fast => "veryfast",
                             SpeedPreset::Balanced => "medium",
@@ -119,7 +120,7 @@ impl EncodingOptions {
                         command.args(["-c:v", "libx264", "-preset", preset, "-crf", crf]);
                     }
                 }
-                "avi" => {
+                "avi" if hardware.is_none() => {
                     let quality = match self.quality {
                         Quality::Compact => "7",
                         Quality::Standard => "4",
@@ -128,6 +129,9 @@ impl EncodingOptions {
                     command.args(["-c:v", "mpeg4", "-q:v", quality]);
                 }
                 _ => {}
+            }
+            if let Some(hardware) = hardware {
+                hardware.output_args(command, self);
             }
             let mut filters = Vec::new();
             if let (Some(width), Some(height)) = (self.max_width, self.max_height) {
@@ -141,10 +145,10 @@ impl EncodingOptions {
             } else if let Some(width) = self.max_width {
                 filters.push(format!("scale='max(2,trunc(min(iw,{width})/2)*2)':-2"));
             }
-            if matches!(format, "mp4" | "mkv" | "mov")
+            if (matches!(format, "mp4" | "mkv" | "mov") || hardware.is_some())
                 && !(self.max_width.is_some() && self.max_height.is_some())
             {
-                // H.264 with subsampled chroma requires even dimensions.
+                // H.264 and the hardware encoders use subsampled chroma.
                 // Pad by at most one pixel rather than cropping source content.
                 filters.push("pad=ceil(iw/2)*2:ceil(ih/2)*2".to_owned());
             }
