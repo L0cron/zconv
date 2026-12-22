@@ -10,15 +10,14 @@ import EncodingSettings from "./EncodingSettings";
 import FilePreview from "./FilePreview";
 import SameFormatNotice from "./SameFormatNotice";
 import { resolutionProfiles, resolveEncodingOptions } from "../lib/settings";
-import { formats, useQueue, type EncodingOptions } from "./ConversionContext";
+import { audioFormats, formats, useQueue, type EncodingOptions } from "./ConversionContext";
 export function FormatOptions() {
     return <>{formats.map(format => <NativeSelectOption key={format} value={format}>.{format}</NativeSelectOption>)}</>;
 }
 function describeOptions(options: EncodingOptions, t: ReturnType<typeof useI18n>["t"]) {
     const profile = resolutionProfiles.find(profile => profile.id === options.resolution) ?? resolutionProfiles[0];
-    return [t(profile.label), options.frameRate ? t("{value} fps", { value: options.frameRate }) : t("Original frame rate")].join(" · ");
+    return [t(profile.label), options.frameRate ? t("{value} fps", { value: options.frameRate }) : t("Auto FPS")].join(" · ");
 }
-const audioFormats = ["mp3", "wav", "flac", "ogg", "aac"];
 export default function Converter() {
     const { t } = useI18n();
     const { files, setFiles, format, setFormat, addFiles, addPaths, running, encodingOptions, setEncodingOptions } = useQueue();

@@ -5,6 +5,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use zconv_core::{
+    batch::{BatchJob, TaskStatus, convert_batch},
     control::ConversionControl,
     conversion::{convert_to_format, convert_with_options},
     encoding::EncodingOptions,
@@ -60,6 +61,113 @@ fn probe(path: &Path) -> String {
         .unwrap();
     assert!(output.status.success());
     String::from_utf8(output.stdout).unwrap()
+}
+
+fn frame_timestamps(path: &Path) -> Vec<f64> {
+    let output = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_frames",
+            "-show_entries",
+            "frame=best_effort_timestamp_time",
+            "-of",
+            "default=nw=1",
+        ])
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.strip_prefix("best_effort_timestamp_time="))
+        .map(|timestamp| timestamp.parse().unwrap())
+        .collect()
+}
+
+#[test]
+fn automatic_fps_preserves_variable_frame_intervals() {
+    let fixture = Fixture::new();
+    let input = fixture.generate(
+        "variable.mp4",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=128x72:rate=30:duration=1",
+            "-vf",
+            "settb=1/1000,setpts=N*37+4*mod(N\\,3)",
+            "-enc_time_base",
+            "1/1000",
+            "-fps_mode",
+            "vfr",
+            "-c:v",
+            "libx264",
+        ],
+    );
+    let expected = frame_timestamps(&input);
+    assert_eq!(expected.len(), 30);
+    for format in ["mp4", "mkv", "webm", "mov"] {
+        let output = convert_to_format(&input, format, |_| {}).unwrap();
+        let actual = frame_timestamps(&output);
+        assert_eq!(actual.len(), expected.len(), "{format}");
+        for (actual, expected) in actual.iter().zip(&expected) {
+            assert!(
+                (actual - expected).abs() <= 0.001,
+                "{format}: {actual} vs {expected}"
+            );
+        }
+    }
+}
+
+#[test]
+fn batch_progress_is_indeterminate_while_duration_is_unknown() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let fixture = Fixture::new();
+    let input = fixture.generate(
+        "raw.h264",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=64x48:rate=10:duration=0.2",
+            "-c:v",
+            "libx264",
+        ],
+    );
+    assert!(zconv_core::conversion::duration(&input).is_none());
+    let saw_running = AtomicBool::new(false);
+    let saw_complete = AtomicBool::new(false);
+    let result = convert_batch(
+        &[BatchJob {
+            path: input,
+            format: "mp4".into(),
+            options: None,
+        }],
+        &Default::default(),
+        &Default::default(),
+        1,
+        &Default::default(),
+        |event| match event.tasks[0].status {
+            TaskStatus::Running => {
+                assert_eq!(event.file_progress, None);
+                assert_eq!(event.overall_progress, None);
+                assert_eq!(event.eta_seconds, None);
+                saw_running.store(true, Ordering::Relaxed);
+            }
+            TaskStatus::Completed => {
+                assert_eq!(event.overall_progress, Some(1.0));
+                saw_complete.store(true, Ordering::Relaxed);
+            }
+            _ => {}
+        },
+    )
+    .unwrap();
+    assert!(result.error.is_none(), "{result:?}");
+    assert!(saw_running.into_inner() && saw_complete.into_inner());
 }
 
 #[test]
@@ -210,12 +318,16 @@ fn resolution_profiles_fit_landscape_portrait_and_wide_video_without_upscaling()
         for expected in [
             format!("width={original_width}"),
             format!("height={original_height}"),
-            "r_frame_rate=30/1".to_owned(),
         ] {
             assert!(
                 metadata.lines().any(|line| line == expected),
                 "{name}: {metadata}"
             );
         }
+        assert_eq!(
+            frame_timestamps(&original),
+            frame_timestamps(&input),
+            "{name}"
+        );
     }
 }

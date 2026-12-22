@@ -124,7 +124,7 @@ pub fn convert_batch(
         completed: 0,
         filename: filename(0),
         file_progress: None,
-        overall_progress: Some(0.0),
+        overall_progress: None,
         eta_seconds: None,
         tasks: vec![
             TaskProgress {
@@ -197,8 +197,14 @@ pub fn convert_batch(
             })
             .sum();
         let fraction = processed / total as f64;
-        state.event.overall_progress = Some(fraction);
-        state.event.eta_seconds = if state.event.completed == total {
+        let progress_unknown = state.event.tasks.iter().any(|task| {
+            matches!(task.status, TaskStatus::Preparing | TaskStatus::Running)
+                && task.progress.is_none()
+        });
+        state.event.overall_progress = (!progress_unknown).then_some(fraction);
+        state.event.eta_seconds = if progress_unknown {
+            None
+        } else if state.event.completed == total {
             Some(0.0)
         } else {
             state.eta.update(
@@ -245,6 +251,7 @@ pub fn convert_batch(
                         break;
                     }
                     task.status = TaskStatus::Running;
+                    task.progress = duration.map(|_| 0.0);
                     emit(index, task.clone(), true);
                     let mut options = file.options.unwrap_or(*defaults);
                     if options.threads.is_none() {

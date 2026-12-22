@@ -87,7 +87,7 @@ export default function Settings() {
           <p className="settings-hint">{t("Audio bitrate depends on the format and source channels. Use Auto for compatibility. WAV and FLAC ignore this setting.")}</p>
         </Disclosure>
         <Disclosure label={t("Additional FFmpeg options")}>
-          <p id="extra-ffmpeg-hint" className="settings-hint">{t("Enter one option and its value per line. These apply after the encoder settings to every output.")}</p>
+          <p id="extra-ffmpeg-hint" className="settings-hint">{t("Enter one option and its value per line. These options can override the settings above. FFmpeg checks the values during conversion.")}</p>
           <textarea aria-label={t("Additional FFmpeg options")} aria-describedby="extra-ffmpeg-hint" rows={4} spellCheck={false} placeholder={"-g 120\n-b:a 128k"} value={draft.extraOptions} disabled={saving} onChange={event => edit({ extraOptions: event.target.value })} />
           <Disclosure className="settings-hint" label={t("Supported options")}><code>-crf, -preset, -cpu-used, -threads, -b:v, -b:a, -maxrate, -bufsize, -g, -profile:v, -level:v, -pix_fmt, -ar, -ac, -movflags, -metadata</code></Disclosure>
         </Disclosure>

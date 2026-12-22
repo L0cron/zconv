@@ -86,10 +86,9 @@ fn workers_are_bounded_and_results_do_not_overwrite_each_other() {
                 .filter(|task| matches!(task.status, TaskStatus::Preparing | TaskStatus::Running))
                 .count();
             peak.fetch_max(active, Ordering::Relaxed);
-            fractions
-                .lock()
-                .unwrap()
-                .push(event.overall_progress.unwrap());
+            if let Some(fraction) = event.overall_progress {
+                fractions.lock().unwrap().push(fraction);
+            }
         },
     )
     .unwrap();

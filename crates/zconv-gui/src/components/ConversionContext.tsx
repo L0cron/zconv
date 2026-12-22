@@ -12,7 +12,8 @@ import { useI18n } from "../lib/i18n";
 export { defaultEncodingOptions } from "../lib/settings";
 export type { AppSettings, EncodingOptions } from "../lib/settings";
 
-export const formats = ["mp4", "mkv", "webm", "mov", "avi", "mp3", "wav", "flac", "ogg", "aac"];
+export const audioFormats = ["mp3", "wav", "flac", "ogg", "aac"];
+export const formats = ["mp4", "mkv", "webm", "mov", "avi", ...audioFormats];
 export type QueuedFile = { id: string; name: string; size?: number; path?: string; file?: File; format: string; encodingOptions?: EncodingOptions; dimensions?: VideoDimensions | null };
 export type BatchProgress = {
   current: number;
@@ -45,6 +46,7 @@ type ConversionState = {
   progress: BatchProgress | null;
   conversionError: string;
   outputs: string[];
+  waitingForDimensions: boolean;
   startConversion: () => Promise<void>;
   batchFiles: QueuedFile[];
   files: QueuedFile[];
@@ -142,9 +144,14 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const selected = files.filter(file => file.format);
+  const waitingForDimensions = selected.some(file =>
+    file.path && file.dimensions === undefined && !audioFormats.includes(file.format)
+    && (file.encodingOptions ?? encodingOptions).resolution !== "original"
+  );
+
   async function startConversion() {
-    const selected = files.filter(file => file.format);
-    if (runningRef.current || !selected.length) return;
+    if (runningRef.current || !selected.length || waitingForDimensions) return;
     setConversionError("");
     if (!isTauri() || selected.some(file => !file.path)) {
       setConversionError("Open files in the desktop app to convert them.");
@@ -270,7 +277,7 @@ export function ConversionProvider({ children }: { children: ReactNode }) {
   }, [addPaths, t]);
 
   const queueState = useMemo(() => ({ files, setFiles, format, setFormat, addFiles, addPaths, running, encodingOptions, setEncodingOptions }), [files, format, addFiles, addPaths, running, encodingOptions]);
-  return <QueueContext.Provider value={queueState}><ConversionContext.Provider value={{ hardwareStatus, hardwareChecking, hardwareError, refreshHardware, settings, saveSettings, encodingOptions, setEncodingOptions, batchFiles, paused, stopped, stopping, controlBusy, controlError, togglePause, stopConversion, running, progress, conversionError, outputs, startConversion, files, setFiles, format, setFormat, addFiles, addPaths }}>
+  return <QueueContext.Provider value={queueState}><ConversionContext.Provider value={{ hardwareStatus, hardwareChecking, hardwareError, refreshHardware, settings, saveSettings, encodingOptions, setEncodingOptions, batchFiles, paused, stopped, stopping, controlBusy, controlError, togglePause, stopConversion, running, progress, conversionError, outputs, waitingForDimensions, startConversion, files, setFiles, format, setFormat, addFiles, addPaths }}>
     {children}
     {dragging && <div className="app-drop-overlay" aria-live="polite"><Upload size={56} strokeWidth={1.4} /><span>{t("Drop files anywhere")}</span></div>}
     {dropError && <div className="drop-error" role="alert">{t(dropError)}</div>}

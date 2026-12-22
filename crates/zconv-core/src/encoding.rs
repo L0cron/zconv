@@ -156,6 +156,9 @@ impl EncodingOptions {
             }
             if let Some(rate) = self.frame_rate {
                 command.arg("-r").arg(rate.to_string());
+            } else if matches!(format, "mp4" | "mkv" | "webm" | "mov") {
+                // Use the source time base so the encoder can keep uneven frame intervals.
+                command.args(["-fps_mode:v", "vfr", "-enc_time_base:v", "-1"]);
             }
         }
         if let Some(threads) = self.threads {

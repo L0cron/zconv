@@ -34,7 +34,7 @@ export default function EncodingSettings({ options, disabled, onChange, mixedFie
       {fpsEnabled ? <NativeSelect aria-label={t("Video frame rate")} value={options.frameRate ?? 30} onChange={event => {
         lastFrameRate.current = Number(event.target.value);
         onChange({ frameRate: lastFrameRate.current });
-      }}>{rates.map(rate => <NativeSelectOption key={rate} value={rate}>{t("{value} fps", { value: rate })}</NativeSelectOption>)}</NativeSelect> : <span className="fps-original">{t("Original frame rate")}</span>}
+      }}>{rates.map(rate => <NativeSelectOption key={rate} value={rate}>{t("{value} fps", { value: rate })}</NativeSelectOption>)}</NativeSelect> : <span className="fps-original">{t("Auto FPS")}</span>}
       {mixedFields.includes("frameRate") && <span className="fps-original">{t("Mixed frame rates")}</span>}
     </div>
     {audioOnly && <p className="video-options-hint">{t("Video quality and FPS do not apply to audio formats.")}</p>}

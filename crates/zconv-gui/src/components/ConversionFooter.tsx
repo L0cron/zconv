@@ -18,8 +18,12 @@ function timeLeft(seconds: number | null, calculating: string) {
 export default function ConversionFooter() {
   const { t } = useI18n();
   const [folderError, setFolderError] = useState("");
-  const { files, running, paused, stopped, stopping, progress, outputs, conversionError, controlError, controlBusy, startConversion, togglePause, stopConversion } = useConversion();
+  const { files, running, paused, stopped, stopping, progress, outputs, conversionError, controlError, controlBusy, waitingForDimensions, startConversion, togglePause, stopConversion } = useConversion();
   const readyCount = files.filter(file => file.format).length;
+  const selectionNote = waitingForDimensions ? t("Reading video dimensions…")
+    : readyCount === 0 ? t("Choose an output format to convert.")
+    : readyCount < files.length ? t("{ready} of {total} files ready. Files without a format will be skipped.", { ready: readyCount, total: files.length })
+    : "";
   const completed = outputs.length > 0 && !running && !stopped && !conversionError;
   const fraction = completed ? 1 : progress?.overallProgress ?? null;
   const status = t(stopping ? "Stopping…" : paused ? "Paused" : stopped ? "Stopped" : completed ? "Complete" : "Converting");
@@ -45,8 +49,8 @@ export default function ConversionFooter() {
         <Button variant="outline" size="sm" disabled={stopping} onClick={() => void stopConversion()}><Square size={13} />{t("Stop")}</Button>
       </div>}</div>
     </section>}
-    {!running && <div className="convert-actions"><span className="selection-note">{readyCount > 0 && readyCount < files.length ? t("{ready} of {total} files ready. Files without a format will be skipped.", { ready: readyCount, total: files.length }) : readyCount === 0 ? t("Choose an output format to convert.") : ""}</span>
-      <Button className="convert-button" size="lg" disabled={readyCount === 0} onClick={() => void startConversion()}><Play size={16} />{t(progress ? "Convert again" : "Convert")}</Button>
+    {!running && <div className="convert-actions"><span className="selection-note" role="status">{selectionNote}</span>
+      <Button className="convert-button" size="lg" disabled={readyCount === 0 || waitingForDimensions} onClick={() => void startConversion()}><Play size={16} />{t(progress ? "Convert again" : "Convert")}</Button>
     </div>}
     {stopped && <p className="output-note">{t("Stopped. {count} file(s) saved; unfinished outputs were removed.", { count: outputs.length })}</p>}
     {conversionError && outputs.length > 0 && <p className="output-note">{t("{count} file(s) saved before the error.", { count: outputs.length })}</p>}

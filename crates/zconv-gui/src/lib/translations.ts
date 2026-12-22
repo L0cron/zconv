@@ -2,7 +2,8 @@ export type Language = "ru" | "en";
 export const languageKey = "zconv.language";
 export const ru: Record<string, string> = {
   "Quality (resolution)": "Качество (разрешение)",
-  "Change FPS": "Изменить FPS", "Original frame rate": "Исходный FPS",
+  "Change FPS": "Изменить FPS", "Auto FPS": "Авто (FPS)",
+  "Reading video dimensions…": "Определяем размеры видео…",
   "Mixed resolutions": "Разное разрешение", "Mixed frame rates": "Разный FPS",
   "Video quality and FPS do not apply to audio formats.": "Для аудиоформатов разрешение и FPS не используются.",
   "Conversion options for all files": "Параметры для всех файлов",
@@ -63,7 +64,7 @@ export const ru: Record<string, string> = {
   "Prefix text": "Префикс", "Suffix text": "Суффикс", "Example: {name}.webm. If the name already exists, zconv adds a number.": "Пример: {name}.webm. Если имя занято, zconv добавит номер.",
   "Default conversion options": "Параметры по умолчанию", "Used when starting a new queue.": "Применяются к новой очереди.",
   "Default conversion preset": "Пресет по умолчанию", "Additional FFmpeg options": "Дополнительные параметры FFmpeg",
-  "Enter one option and its value per line. These apply after the encoder settings to every output.": "Один параметр и значение на строку. Применяются после настроек кодировщика ко всем результатам.",
+  "Enter one option and its value per line. These options can override the settings above. FFmpeg checks the values during conversion.": "Один параметр и значение на строку. Они могут переопределять настройки выше. FFmpeg проверяет значения при конвертации.",
   "Supported options": "Поддерживаемые параметры", "Settings saved.": "Настройки сохранены.", "Saving…": "Сохраняем…",
   "Save settings": "Сохранить настройки", "FFmpeg status": "Состояние FFmpeg", "Checking…": "Проверяем…", "Refresh": "Обновить",
   "FFmpeg status is available in the desktop app.": "Проверка FFmpeg доступна в настольном приложении.",
