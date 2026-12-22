@@ -161,13 +161,11 @@ impl EncodingOptions {
         if let Some(threads) = self.threads {
             command.arg("-threads").arg(threads.to_string());
         }
-        if !matches!(format, "wav" | "flac") {
-            let bitrate = self
-                .audio_bitrate
-                .or_else(|| (format == "webm").then_some(128));
-            if let Some(bitrate) = bitrate {
-                command.arg("-b:a").arg(format!("{bitrate}k"));
-            }
+        if let Some(bitrate) = self
+            .audio_bitrate
+            .filter(|_| !matches!(format, "wav" | "flac"))
+        {
+            command.arg("-b:a").arg(format!("{bitrate}k"));
         }
     }
 }
@@ -195,5 +193,24 @@ impl GlobalEncodingOptions {
         options.hardware = self.hardware;
         options.threads = self.threads;
         options.audio_bitrate = self.audio_bitrate;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn webm_sets_audio_bitrate_only_when_requested() {
+        let mut options = EncodingOptions::default();
+        let mut auto = Command::new("ffmpeg");
+        options.apply(&mut auto, "webm", None);
+        assert!(auto.get_args().all(|arg| arg != "-b:a"));
+
+        options.audio_bitrate = Some(96);
+        let mut manual = Command::new("ffmpeg");
+        options.apply(&mut manual, "webm", None);
+        let args: Vec<_> = manual.get_args().collect();
+        assert!(args.windows(2).any(|pair| pair == ["-b:a", "96k"]));
     }
 }
